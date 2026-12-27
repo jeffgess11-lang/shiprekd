@@ -7,7 +7,8 @@
 <title>SHIPREKD!</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #071321; font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; color: #fff; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #071321; font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; color: #fff; touch-action: manipulation; }
+  button, .btn, .tbtn, .ebtn, .cat-tab { touch-action: manipulation; }
   #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; display: block; touch-action: none; }
   .hidden { display: none !important; }
 
@@ -615,6 +616,18 @@
       document.getElementById("settings-modal").classList.toggle("hidden");
     }
   });
+
+  // --- Prevent iPad Safari double-tap & pinch zoom ---
+  let lastTouchEnd = 0;
+  document.addEventListener("touchend", (e) => {
+    const tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    const now = Date.now();
+    if (now - lastTouchEnd <= 320) e.preventDefault();
+    lastTouchEnd = now;
+  }, { passive: false });
+  document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
+  document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
 
   // --- iPad 9 Touch Controls (Floating Joystick + Swipe Look) ---
   let jx = 0, jy = 0, buildOn = false, thrVal = 0;
