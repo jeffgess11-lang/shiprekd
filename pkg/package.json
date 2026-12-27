@@ -1,0 +1,15 @@
+{
+  "name": "shiprekd",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "shiprekd_bg.wasm",
+    "shiprekd.js",
+    "shiprekd.d.ts"
+  ],
+  "main": "shiprekd.js",
+  "types": "shiprekd.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

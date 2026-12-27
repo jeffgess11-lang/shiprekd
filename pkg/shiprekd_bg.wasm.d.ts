@@ -1,0 +1,33 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const api_craft_recipe: (a: number) => number;
+export const api_cycle_build_part: () => [number, number];
+export const api_fish_action: () => [number, number];
+export const api_get_craftables: (a: number, b: number, c: number, d: number) => [number, number];
+export const api_get_inventory: () => [number, number];
+export const api_get_local_sync_state: () => [number, number];
+export const api_load_world_json: (a: number, b: number) => number;
+export const api_pin_recipe: (a: number) => void;
+export const api_remove_peer: (a: number, b: number) => void;
+export const api_save_world_json: () => [number, number];
+export const api_set_graphics: (a: number, b: number, c: number) => void;
+export const api_start_game: (a: number, b: number, c: number) => void;
+export const api_toggle_build_snap: () => number;
+export const api_touch_input: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+export const api_trigger_emote: (a: number) => void;
+export const api_update_peer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const api_use_item: (a: number) => [number, number];
+export const start: () => void;
+export const wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___f64______true_: (a: number, b: number, c: number) => void;
+export const wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true_: (a: number, b: number, c: any) => void;
+export const wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__20: (a: number, b: number, c: any) => void;
+export const wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke_______true_: (a: number, b: number) => void;
+export const __wbindgen_exn_store: (a: number) => void;
+export const __externref_table_alloc: () => number;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_destroy_closure: (a: number, b: number) => void;
+export const __wbindgen_start: () => void;

@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>SHIPREKD!</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #071321; font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; color: #fff; }
+  #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; display: block; touch-action: none; }
+  .hidden { display: none !important; }
+
+  /* Fortnite-style angled lobby overlay */
+  #lobby { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 20px 24px; pointer-events: none; background: linear-gradient(122deg, rgba(6,16,32,.76) 0%, rgba(6,16,32,.08) 52%, rgba(255,132,0,.18) 100%); z-index: 20; }
+  #lobby > * { pointer-events: auto; }
+  .logo-wrap { transform: skewX(-8deg); display: inline-block; }
+  .logo { font-size: clamp(2.6rem, 7.5vw, 5.2rem); font-weight: 900; letter-spacing: 3px; color: #ffd43b; text-shadow: 4px 4px 0 #d9480f, 9px 9px 0 rgba(0,0,0,.5); line-height: 0.95; }
+  .tagline { display: inline-block; margin-top: 6px; padding: 4px 10px; background: #ff6b6b; color: #fff; font-weight: 900; font-size: .78rem; letter-spacing: 1.5px; text-transform: uppercase; box-shadow: 3px 3px 0 #071321; }
+  .panel { background: rgba(10, 22, 40, 0.88); border: 2px solid #ffd43b; transform: skewX(-5deg); padding: 12px 16px; border-radius: 6px; box-shadow: 0 10px 28px rgba(0,0,0,.48); }
+  .panel-inner { transform: skewX(5deg); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn { cursor: pointer; font-weight: 800; text-transform: uppercase; letter-spacing: .8px; border: none; padding: 9px 15px; border-radius: 4px; background: #ffd43b; color: #071321; font-size: .8rem; transition: transform .07s, filter .1s; }
+  .btn:active { transform: scale(0.94); }
+  .btn:hover { filter: brightness(1.06); }
+  .btn-play { font-size: 1.45rem; padding: 14px 40px; background: linear-gradient(135deg, #ffe066, #ff922b); box-shadow: 0 6px 0 #c92a2a, 0 12px 24px rgba(0,0,0,.45); transform: skewX(-6deg); }
+  .btn-sec { background: #228be6; color: #fff; }
+  .btn-green { background: #40c057; color: #071321; }
+  .btn-red { background: #fa5252; color: #fff; }
+  input, select { padding: 8px 10px; border-radius: 4px; border: 1px solid #4c6ef5; background: #0d1f36; color: #fff; font-weight: 600; font-size: .82rem; user-select: text; -webkit-user-select: text; }
+
+  /* Invite Banner */
+  #invite-banner { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); background: linear-gradient(135deg, #1c7ed6, #0b7285); border: 2px solid #ffd43b; padding: 10px 16px; border-radius: 8px; display: flex; gap: 10px; align-items: center; z-index: 60; box-shadow: 0 10px 26px rgba(0,0,0,.6); }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; z-index: 12; }
+  #hud > * { pointer-events: auto; }
+  .hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+  .hud-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .stat-pill { background: rgba(7,19,33,.72); border: 1px solid rgba(255,212,59,.45); padding: 5px 10px; border-radius: 999px; font-weight: 800; font-size: .78rem; backdrop-filter: blur(2px); }
+  .pill-stealth { border-color: #51cf66; color: #8ce99a; }
+  .pill-alert { border-color: #ff6b6b; color: #ffa8a8; }
+  .pill-veh { border-color: #339af0; color: #a5d8ff; }
+
+  #crosshair { position: fixed; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; z-index: 11; }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(255,255,255,.8); }
+  #crosshair::before { left: 6px; top: 0; width: 2px; height: 14px; }
+  #crosshair::after { top: 6px; left: 0; height: 2px; width: 14px; }
+
+  #pinned-card { margin-top: 8px; background: rgba(7,19,33,.78); border: 1px solid #ffd43b; border-radius: 6px; padding: 7px 10px; font-size: .74rem; max-width: 240px; }
+  #radar-wrap { margin-top: 8px; background: rgba(7,19,33,.8); border: 2px solid #38d9a9; border-radius: 50%; width: 108px; height: 108px; overflow: hidden; }
+  #toasts { position: fixed; top: 62px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 40; align-items: center; }
+  .toast { background: rgba(10,22,40,.9); border: 1px solid #ffd43b; padding: 5px 12px; border-radius: 999px; font-size: .78rem; font-weight: 800; box-shadow: 0 4px 12px rgba(0,0,0,.45); }
+
+  #emote-bar { display: flex; gap: 5px; justify-content: center; pointer-events: auto; }
+  .ebtn { padding: 5px 9px; font-size: .72rem; background: rgba(10,22,40,.82); color: #ffd43b; border: 1px solid rgba(255,212,59,.5); border-radius: 6px; font-weight: 800; cursor: pointer; }
+
+  /* Modals */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 50; }
+  .modal-card { width: min(840px, 96vw); max-height: 86vh; overflow: auto; background: #0d1f36; border: 2px solid #ffd43b; border-radius: 10px; padding: 16px; }
+  .cat-tabs { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
+  .cat-tab { padding: 5px 10px; border-radius: 999px; border: 1px solid #364fc7; background: #142a46; color: #dbe4ff; font-weight: 700; font-size: .74rem; cursor: pointer; }
+  .cat-tab.active { background: #ffd43b; color: #071321; border-color: #ffd43b; }
+  .craft-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 10px; }
+  .recipe-card { background: #142a46; border: 1px solid #364fc7; border-radius: 6px; padding: 9px; font-size: .78rem; }
+  .recipe-card.craftable { border-color: #51cf66; background: #103326; }
+  .recipe-card.pinned { box-shadow: 0 0 0 2px #ffd43b inset; }
+
+  /* Touch Controls (iPad 9) */
+  #touch-ui { position: fixed; inset: 0; pointer-events: none; z-index: 16; }
+  #joy-zone { position: fixed; left: 0; bottom: 0; width: 46%; height: 65%; pointer-events: auto; touch-action: none; }
+  #joy-base { position: fixed; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.35); pointer-events: none; transform: translate(-50%,-50%); }
+  #joy-knob { position: absolute; left: 36px; top: 36px; width: 48px; height: 48px; border-radius: 50%; background: rgba(255,212,59,.82); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+  #look-zone { position: fixed; right: 0; top: 52px; width: 54%; height: 56%; pointer-events: auto; touch-action: none; }
+  .touch-btns { position: fixed; right: 14px; bottom: 16px; display: grid; grid-template-columns: repeat(3, 62px); gap: 8px; pointer-events: auto; }
+  .tbtn { width: 62px; height: 62px; border-radius: 50%; border: 2px solid rgba(255,255,255,.8); background: rgba(10,22,40,.75); color: #ffd43b; font-weight: 900; font-size: .68rem; touch-action: none; }
+  .tbtn.active { background: #ffd43b; color: #071321; }
+  #skip-btn { position: fixed; right: 24px; bottom: 24px; z-index: 35; font-size: .95rem; padding: 12px 22px; }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+<div id="crosshair" class="hidden"></div>
+
+<!-- Live Invite Banner -->
+<div id="invite-banner" class="hidden">
+  <span id="invite-text" style="font-weight:800;font-size:.86rem;"></span>
+  <button class="btn btn-green" id="btn-invite-accept">Join</button>
+  <button class="btn btn-red" id="btn-invite-decline">No</button>
+</div>
+
+<!-- LOBBY -->
+<div id="lobby">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+    <div class="logo-wrap">
+      <div class="logo">SHIPREKD!</div>
+      <div class="tagline">RETRO 3D CO-OP SURVIVAL</div>
+    </div>
+    <div class="panel">
+      <div class="panel-inner">
+        <input id="display-name" placeholder="Display Name" maxlength="24" style="width:140px;" />
+        <button class="btn btn-sec" id="btn-set-name">Save ID</button>
+        <input id="invite-name" placeholder="Friend Name" maxlength="24" style="width:130px;" />
+        <button class="btn" id="btn-invite">Invite</button>
+        <span id="ws-status" style="font-size:.72rem;font-weight:800;color:#ffa94d;">●</span>
+      </div>
+    </div>
+  </div>
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div class="panel">
+      <div class="panel-inner">
+        <label style="font-size:.74rem;font-weight:800;">WORLD:</label>
+        <input id="world-id-input" value="default-oasis" maxlength="32" style="width:130px;" />
+        <label style="font-size:.74rem;font-weight:800;">GFX:</label>
+        <select id="lobby-gfx">
+          <option value="potato">Potato (360p/30)</option>
+          <option value="balanced" selected>Balanced (540p/60)</option>
+          <option value="crisp">Crisp Retro (720p)</option>
+          <option value="overdrive">Overdrive (Native)</option>
+        </select>
+        <label style="font-size:.74rem;font-weight:700;"><input type="checkbox" id="gfx-jitter" checked /> PS1 Jitter</label>
+      </div>
+    </div>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <button class="btn btn-sec" id="btn-load-world">Resume Save</button>
+      <button class="btn btn-play" id="btn-play">PLAY</button>
+    </div>
+  </div>
+</div>
+
+<!-- CUTSCENE SKIP -->
+<button id="skip-btn" class="btn hidden">Skip Cutscene ⏭</button>
+
+<!-- TOAST STACK -->
+<div id="toasts"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div>
+      <div class="hud-pills">
+        <div class="stat-pill" id="hud-hp">HP 100</div>
+        <div class="stat-pill" id="hud-hunger">🍖 100</div>
+        <div class="stat-pill" id="hud-day">DAY 1 • Clear</div>
+        <div class="stat-pill pill-alert hidden" id="hud-alert">ALERT 0%</div>
+        <div class="stat-pill" id="hud-fps">60 FPS</div>
+        <div class="stat-pill pill-stealth hidden" id="hud-stealth">🥷 STEALTH 2.5×</div>
+        <div class="stat-pill pill-veh hidden" id="hud-veh"></div>
+        <div class="stat-pill hidden" id="hud-build"></div>
+      </div>
+      <div id="pinned-card" class="hidden"></div>
+      <div id="radar-wrap" class="hidden"><canvas id="radar-canvas" width="108" height="108"></canvas></div>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      <button class="btn btn-sec" id="btn-inv-open">Bag (I)</button>
+      <button class="btn" id="btn-craft-open">Craft (Tab)</button>
+      <button class="btn btn-sec" id="btn-settings-open">Menu (Esc)</button>
+    </div>
+  </div>
+
+  <div id="emote-bar">
+    <button class="ebtn" data-em="1">1 🕺</button>
+    <button class="ebtn" data-em="2">2 👋</button>
+    <button class="ebtn" data-em="3">3 🦀 Rave</button>
+    <button class="ebtn" data-em="4">4 🎸</button>
+    <button class="ebtn" data-em="5">5 🤸</button>
+    <button class="ebtn" id="btn-fish">R 🎣 Fish</button>
+  </div>
+</div>
+
+<!-- TOUCH UI (iPad 9) -->
+<div id="touch-ui" class="hidden">
+  <div id="joy-zone"></div>
+  <div id="joy-base" class="hidden"><div id="joy-knob"></div></div>
+  <div id="look-zone"></div>
+  <div class="touch-btns">
+    <button class="tbtn" id="tb-snap">SNAP</button>
+    <button class="tbtn" id="tb-part">PART</button>
+    <button class="tbtn" id="tb-craft">CRAFT</button>
+    <button class="tbtn" id="tb-atk">ATK</button>
+    <button class="tbtn" id="tb-use">USE</button>
+    <button class="tbtn" id="tb-jump">JUMP</button>
+    <button class="tbtn" id="tb-build">BUILD</button>
+    <button class="tbtn" id="tb-emote">🦀</button>
+    <button class="tbtn hidden" id="tb-thr">THR</button>
+  </div>
+</div>
+
+<!-- SMART CRAFT MODAL -->
+<div id="craft-modal" class="modal hidden">
+  <div class="modal-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <h2>Smart Crafting <small id="item-total" style="font-size:.75rem;color:#ffd43b;"></small></h2>
+      <input id="craft-search" placeholder="Search 1,000+ items..." style="flex:1;min-width:160px;" />
+      <button class="btn btn-red" id="btn-craft-close">X</button>
+    </div>
+    <div class="cat-tabs" id="craft-tabs">
+      <button class="cat-tab active" data-cat="All">All</button>
+      <button class="cat-tab" data-cat="Flora">Flora</button>
+      <button class="cat-tab" data-cat="Fish">Fish</button>
+      <button class="cat-tab" data-cat="Meat">Meat</button>
+      <button class="cat-tab" data-cat="Resource">Resource</button>
+      <button class="cat-tab" data-cat="Tool">Tool</button>
+      <button class="cat-tab" data-cat="Weapon">Weapon</button>
+      <button class="cat-tab" data-cat="Armor">Armor</button>
+      <button class="cat-tab" data-cat="Building">Building</button>
+      <button class="cat-tab" data-cat="Vehicle">Vehicle</button>
+      <button class="cat-tab" data-cat="Special">Special</button>
+    </div>
+    <div id="craft-list" class="craft-grid"></div>
+  </div>
+</div>
+
+<!-- INVENTORY MODAL -->
+<div id="inv-modal" class="modal hidden">
+  <div class="modal-card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h2>Inventory & Hotbar</h2>
+      <button class="btn btn-red" id="btn-inv-close">X</button>
+    </div>
+    <div id="inv-list" class="craft-grid"></div>
+  </div>
+</div>
+
+<!-- SETTINGS / SAVE MODAL -->
+<div id="settings-modal" class="modal hidden">
+  <div class="modal-card" style="max-width:440px;">
+    <h2>Pause & Graphics</h2>
+    <div style="display:flex; flex-direction:column; gap:10px; margin-top:12px;">
+      <label style="font-size:.82rem;font-weight:700;">Graphics Preset</label>
+      <select id="pause-gfx">
+        <option value="potato">Potato (360p / 30 FPS / Battery Saver)</option>
+        <option value="balanced" selected>Balanced (540p / 60 FPS / Blob Shadows)</option>
+        <option value="crisp">Crisp Retro (720p / Shadow Map / Caustics)</option>
+        <option value="overdrive">Overdrive (Native / Sky Gradient / Reflections)</option>
+      </select>
+      <label style="font-size:.82rem;"><input type="checkbox" id="pause-jitter" checked /> PS1 Vertex Jitter</label>
+      <label style="font-size:.82rem;"><input type="checkbox" id="pause-touch" /> Show Touch Controls (iPad)</label>
+      <button class="btn btn-green" id="btn-save-now">💾 Save World Now</button>
+      <button class="btn btn-sec" id="btn-settings-close">Resume</button>
+      <button class="btn btn-red" id="btn-to-lobby">Return to Lobby</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import init, {
+    api_start_game, api_set_graphics, api_get_craftables,
+    api_craft_recipe, api_pin_recipe, api_get_inventory,
+    api_use_item, api_toggle_build_snap, api_cycle_build_part,
+    api_trigger_emote, api_fish_action, api_save_world_json,
+    api_load_world_json, api_update_peer, api_remove_peer,
+    api_get_local_sync_state, api_touch_input
+  } from "./pkg/shiprekd.js";
+
+  // --- IndexedDB Persistence ---
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open("shiprekd_db", 1);
+      req.onupgradeneeded = () => { req.result.createObjectStore("worlds"); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function idbSave(worldId, data) {
+    const db = await openDB();
+    return new Promise((res, rej) => {
+      const tx = db.transaction("worlds", "readwrite");
+      tx.objectStore("worlds").put(data, worldId);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+  async function idbLoad(worldId) {
+    const db = await openDB();
+    return new Promise((res) => {
+      const tx = db.transaction("worlds", "readonly");
+      const req = tx.objectStore("worlds").get(worldId);
+      req.onsuccess = () => res(req.result || null);
+      req.onerror = () => res(null);
+    });
+  }
+
+  let currentWorldId = "default-oasis";
+  let serverSavedData = null;
+  let playing = false;
+  let syncInterval = null;
+  let saveInterval = null;
+  let activeCat = "All";
+
+  function showToast(msg) {
+    const box = document.getElementById("toasts");
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  }
+
+  // --- HUD Callback from WASM ---
+  window.shiprekd_on_hud_update = (raw) => {
+    const s = JSON.parse(raw);
+    document.getElementById("hud-hp").textContent = `HP ${s.hp}`;
+    document.getElementById("hud-hunger").textContent = `🍖 ${s.hunger}`;
+    document.getElementById("hud-day").textContent = `DAY ${s.day} • ${s.weather}`;
+    document.getElementById("hud-fps").textContent = `${s.fps} FPS`;
+    document.getElementById("item-total").textContent = `(${s.item_count} items)`;
+
+    const alertEl = document.getElementById("hud-alert");
+    alertEl.classList.toggle("hidden", s.alert <= 0);
+    alertEl.textContent = `⚠️ ALERT ${s.alert}%`;
+
+    document.getElementById("hud-stealth").classList.toggle("hidden", !s.stealthed);
+    const vehEl = document.getElementById("hud-veh");
+    vehEl.classList.toggle("hidden", !s.in_vehicle);
+    if (s.in_vehicle) vehEl.textContent = `✈️ ${s.vehicle_kind}`;
+    document.getElementById("tb-thr").classList.toggle("hidden", !s.in_vehicle);
+
+    const bEl = document.getElementById("hud-build");
+    bEl.classList.toggle("hidden", !s.build_mode);
+    if (s.build_mode) bEl.textContent = `🔨 ${s.build_part.replace("build_","")} [${s.build_snap ? "SNAP" : "FREE"}]`;
+
+    const pinCard = document.getElementById("pinned-card");
+    if (s.pinned) {
+      pinCard.classList.remove("hidden");
+      pinCard.innerHTML = `<b>📌 ${s.pinned.name}</b><br>${s.pinned.ingredients.map(i => `${i[0]}: ${i[1]}/${i[2]}`).join("<br>")}`;
+    } else {
+      pinCard.classList.add("hidden");
+    }
+
+    const rWrap = document.getElementById("radar-wrap");
+    rWrap.classList.toggle("hidden", !s.has_radar);
+    if (s.has_radar && s.blips) {
+      const ctx = document.getElementById("radar-canvas").getContext("2d");
+      ctx.clearRect(0, 0, 108, 108);
+      ctx.fillStyle = "rgba(8,36,28,0.85)";
+      ctx.fillRect(0, 0, 108, 108);
+      ctx.strokeStyle = "rgba(56,217,169,0.4)";
+      ctx.beginPath(); ctx.arc(54, 54, 27, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "#ffe066";
+      ctx.fillRect(52, 52, 4, 4);
+      for (const b of s.blips) {
+        const x = 54 + b.dx * 0.6;
+        const y = 54 + b.dz * 0.6;
+        ctx.fillStyle = b.kind === "islander" ? "#ff4081" : b.kind === "shrine" ? "#cc5de8" : b.kind === "vehicle" ? "#4dabf7" : b.kind === "hostile" ? "#ff6b6b" : "#69db7c";
+        ctx.fillRect(x - 2, y - 2, 4, 4);
+      }
+    }
+
+    if (Array.isArray(s.toasts)) {
+      for (const t of s.toasts) showToast(t);
+    }
+  };
+
+  window.shiprekd_on_cutscene_end = () => {
+    playing = true;
+    document.getElementById("skip-btn").classList.add("hidden");
+    document.getElementById("hud").classList.remove("hidden");
+    document.getElementById("crosshair").classList.remove("hidden");
+    if (isTouchDevice()) document.getElementById("touch-ui").classList.remove("hidden");
+  };
+
+  // --- WebSocket Signaling & Persistence ---
+  let ws = null;
+  let pendingInviteWorld = null;
+  function connectWS() {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    try {
+      ws = new WebSocket(`${proto}//${location.host}`);
+    } catch { return; }
+    ws.onopen = () => {
+      const dot = document.getElementById("ws-status");
+      dot.style.color = "#51cf66";
+      dot.title = "Online";
+      const name = localStorage.getItem("shiprekd_name");
+      if (name) ws.send(JSON.stringify({ type: "register", name }));
+      ws.send(JSON.stringify({ type: "join_world", worldId: currentWorldId }));
+    };
+    ws.onclose = () => {
+      document.getElementById("ws-status").style.color = "#ff6b6b";
+      setTimeout(connectWS, 3000);
+    };
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "invite") {
+        pendingInviteWorld = msg.worldId;
+        document.getElementById("invite-text").textContent = `${msg.from} invited you to "${msg.worldId}"`;
+        document.getElementById("invite-banner").classList.remove("hidden");
+      } else if (msg.type === "invite_sent") {
+        showToast(`Invite sent to ${msg.to}!`);
+      } else if (msg.type === "error") {
+        showToast(msg.message);
+      } else if (msg.type === "world_joined" && msg.saveData) {
+        serverSavedData = msg.saveData;
+      } else if (msg.type === "save_ack") {
+        showToast(`Cloud saved: ${msg.worldId}`);
+      } else if (msg.type === "peer_state" && msg.state) {
+        const p = msg.state;
+        api_update_peer(msg.from, p.x, p.y, p.z, p.yaw, p.emote || 0);
+      } else if (msg.type === "peer_left") {
+        api_remove_peer(msg.name);
+      }
+    };
+  }
+
+  async function saveWorld() {
+    const data = api_save_world_json();
+    if (!data) return;
+    try { await idbSave(currentWorldId, data); } catch {}
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: "save_world", worldId: currentWorldId, data }));
+    }
+    showToast(`Saved "${currentWorldId}"`);
+  }
+
+  function startLoops() {
+    if (saveInterval) clearInterval(saveInterval);
+    if (syncInterval) clearInterval(syncInterval);
+    saveInterval = setInterval(saveWorld, 60000);
+    syncInterval = setInterval(() => {
+      if (playing && ws && ws.readyState === 1) {
+        const raw = api_get_local_sync_state();
+        ws.send(JSON.stringify({ type: "state_sync", state: JSON.parse(raw) }));
+      }
+    }, 66);
+  }
+
+  function isTouchDevice() {
+    return ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
+  }
+
+  await init();
+  connectWS();
+
+  const savedName = localStorage.getItem("shiprekd_name") || "";
+  document.getElementById("display-name").value = savedName;
+  document.getElementById("pause-touch").checked = isTouchDevice();
+
+  document.getElementById("btn-set-name").onclick = () => {
+    const n = document.getElementById("display-name").value.trim();
+    localStorage.setItem("shiprekd_name", n);
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "register", name: n }));
+    showToast(`Display Name saved: ${n}`);
+  };
+  document.getElementById("btn-invite").onclick = () => {
+    const t = document.getElementById("invite-name").value.trim();
+    currentWorldId = document.getElementById("world-id-input").value.trim() || "default-oasis";
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: "invite", targetName: t, worldId: currentWorldId }));
+    }
+  };
+  document.getElementById("btn-invite-accept").onclick = () => {
+    if (pendingInviteWorld) {
+      currentWorldId = pendingInviteWorld;
+      document.getElementById("world-id-input").value = currentWorldId;
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "join_world", worldId: currentWorldId }));
+      showToast(`Joined world "${currentWorldId}"`);
+    }
+    document.getElementById("invite-banner").classList.add("hidden");
+  };
+  document.getElementById("btn-invite-decline").onclick = () => {
+    document.getElementById("invite-banner").classList.add("hidden");
+  };
+
+  const applyGfx = (preset, jitter) => {
+    document.getElementById("lobby-gfx").value = preset;
+    document.getElementById("pause-gfx").value = preset;
+    document.getElementById("gfx-jitter").checked = jitter;
+    document.getElementById("pause-jitter").checked = jitter;
+    api_set_graphics(preset, jitter);
+  };
+  document.getElementById("lobby-gfx").onchange = (e) => applyGfx(e.target.value, document.getElementById("gfx-jitter").checked);
+  document.getElementById("gfx-jitter").onchange = (e) => applyGfx(document.getElementById("lobby-gfx").value, e.target.checked);
+  document.getElementById("pause-gfx").onchange = (e) => applyGfx(e.target.value, document.getElementById("pause-jitter").checked);
+  document.getElementById("pause-jitter").onchange = (e) => applyGfx(document.getElementById("pause-gfx").value, e.target.checked);
+  document.getElementById("pause-touch").onchange = (e) => document.getElementById("touch-ui").classList.toggle("hidden", !e.target.checked);
+
+  document.getElementById("btn-play").onclick = () => {
+    currentWorldId = document.getElementById("world-id-input").value.trim() || "default-oasis";
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "join_world", worldId: currentWorldId }));
+    document.getElementById("lobby").classList.add("hidden");
+    document.getElementById("skip-btn").classList.remove("hidden");
+    api_start_game(currentWorldId, false);
+    startLoops();
+  };
+
+  document.getElementById("btn-load-world").onclick = async () => {
+    currentWorldId = document.getElementById("world-id-input").value.trim() || "default-oasis";
+    const raw = (await idbLoad(currentWorldId)) || serverSavedData;
+    if (raw && api_load_world_json(raw)) {
+      document.getElementById("lobby").classList.add("hidden");
+      window.shiprekd_on_cutscene_end();
+      startLoops();
+      showToast(`Resumed "${currentWorldId}"!`);
+    } else {
+      showToast("No saved world found!");
+    }
+  };
+
+  document.getElementById("skip-btn").onclick = () => {
+    api_start_game(currentWorldId, true);
+  };
+
+  // --- Smart Crafting ---
+  function refreshCraft() {
+    const q = document.getElementById("craft-search").value;
+    const list = JSON.parse(api_get_craftables(q, activeCat));
+    const el = document.getElementById("craft-list");
+    el.innerHTML = list.map(r => `
+      <div class="recipe-card ${r.can_craft ? "craftable" : ""} ${r.pinned ? "pinned" : ""}">
+        <b>${r.name}</b><br><small style="color:#a5d8ff;">${r.category}</small><br>
+        ${r.ingredients.map(i => `<span style="color:${i[1] >= i[2] ? "#8ce99a" : "#ffa8a8"}">${i[0]}: ${i[1]}/${i[2]}</span>`).join(" • ")}<br>
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <button class="btn ${r.can_craft ? "btn-green" : ""}" style="padding:4px 8px;font-size:.7rem" onclick="window.__craft(${r.recipe_id})">Craft</button>
+          <button class="btn btn-sec" style="padding:4px 8px;font-size:.7rem" onclick="window.__pin(${r.recipe_id})">${r.pinned ? "Unpin" : "Pin"}</button>
+        </div>
+      </div>
+    `).join("");
+  }
+  window.__craft = (id) => { api_craft_recipe(id); refreshCraft(); };
+  window.__pin = (id) => { api_pin_recipe(id); refreshCraft(); };
+
+  document.querySelectorAll("#craft-tabs .cat-tab").forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll("#craft-tabs .cat-tab").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeCat = btn.dataset.cat;
+      refreshCraft();
+    };
+  });
+
+  function refreshInv() {
+    const list = JSON.parse(api_get_inventory());
+    const el = document.getElementById("inv-list");
+    el.innerHTML = list.map(it => `
+      <div class="recipe-card">
+        <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:rgb(${it.color[0]},${it.color[1]},${it.color[2]});margin-right:4px;"></span>
+        <b>${it.name}</b> ×${it.count}<br>
+        <small style="color:#a5d8ff;">${it.category}${it.damage > 0 ? ` • DMG ${Math.round(it.damage)}` : ""}${it.defense > 0 ? ` • DEF ${Math.round(it.defense)}` : ""}${it.heal > 0 ? ` • +${Math.round(it.heal)} HP` : ""}</small><br>
+        <button class="btn" style="margin-top:6px;padding:4px 8px;font-size:.7rem" onclick="window.__use(${it.id})">${it.category === "Weapon" || it.category === "Tool" || it.category === "Armor" ? "Equip" : it.category === "Building" ? "Place" : "Use"}</button>
+      </div>
+    `).join("");
+  }
+  window.__use = (id) => { api_use_item(id); refreshInv(); };
+
+  document.getElementById("btn-craft-open").onclick = () => { document.getElementById("craft-modal").classList.remove("hidden"); refreshCraft(); };
+  document.getElementById("btn-craft-close").onclick = () => document.getElementById("craft-modal").classList.add("hidden");
+  document.getElementById("craft-search").oninput = refreshCraft;
+  document.getElementById("btn-inv-open").onclick = () => { document.getElementById("inv-modal").classList.remove("hidden"); refreshInv(); };
+  document.getElementById("btn-inv-close").onclick = () => document.getElementById("inv-modal").classList.add("hidden");
+  document.getElementById("btn-settings-open").onclick = () => document.getElementById("settings-modal").classList.remove("hidden");
+  document.getElementById("btn-settings-close").onclick = () => document.getElementById("settings-modal").classList.add("hidden");
+  document.getElementById("btn-save-now").onclick = () => saveWorld();
+  document.getElementById("btn-to-lobby").onclick = () => { saveWorld(); location.reload(); };
+
+  document.querySelectorAll("#emote-bar .ebtn[data-em]").forEach(btn => {
+    btn.onclick = () => api_trigger_emote(Number(btn.dataset.em));
+  });
+  document.getElementById("btn-fish").onclick = () => api_fish_action();
+
+  window.addEventListener("keydown", (e) => {
+    if (!playing) return;
+    if (e.key === "Tab") { e.preventDefault(); document.getElementById("craft-modal").classList.toggle("hidden"); refreshCraft(); }
+    if (e.key === "i" || e.key === "I") { document.getElementById("inv-modal").classList.toggle("hidden"); refreshInv(); }
+    if (e.key === "Escape") {
+      document.getElementById("craft-modal").classList.add("hidden");
+      document.getElementById("inv-modal").classList.add("hidden");
+      document.getElementById("settings-modal").classList.toggle("hidden");
+    }
+  });
+
+  // --- iPad 9 Touch Controls (Floating Joystick + Swipe Look) ---
+  let jx = 0, jy = 0, buildOn = false, thrVal = 0;
+  let joyId = null, joyOx = 0, joyOy = 0;
+  const joyZone = document.getElementById("joy-zone");
+  const joyBase = document.getElementById("joy-base");
+  const joyKnob = document.getElementById("joy-knob");
+  const pushTouch = (ldx = 0, ldy = 0, jump = false, atk = false, use = false) =>
+    api_touch_input(jx, jy, ldx, ldy, jump, atk, use, buildOn, thrVal);
+
+  joyZone.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    joyId = t.identifier; joyOx = t.clientX; joyOy = t.clientY;
+    joyBase.style.left = `${joyOx}px`; joyBase.style.top = `${joyOy}px`;
+    joyBase.classList.remove("hidden");
+  }, { passive: false });
+  joyZone.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === joyId) {
+        jx = Math.max(-1, Math.min(1, (t.clientX - joyOx) / 48));
+        jy = Math.max(-1, Math.min(1, (t.clientY - joyOy) / 48));
+        joyKnob.style.transform = `translate(${jx * 34}px, ${jy * 34}px)`;
+        pushTouch();
+      }
+    }
+  }, { passive: false });
+  const endJoy = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === joyId) {
+        joyId = null; jx = 0; jy = 0;
+        joyKnob.style.transform = "";
+        joyBase.classList.add("hidden");
+        pushTouch();
+      }
+    }
+  };
+  joyZone.addEventListener("touchend", endJoy);
+  joyZone.addEventListener("touchcancel", endJoy);
+
+  let lookId = null, lx = 0, ly = 0;
+  const lookZone = document.getElementById("look-zone");
+  lookZone.addEventListener("touchstart", (e) => {
+    const t = e.changedTouches[0]; lookId = t.identifier; lx = t.clientX; ly = t.clientY;
+  });
+  lookZone.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === lookId) {
+        pushTouch((t.clientX - lx) * 2.4, (t.clientY - ly) * 2.4);
+        lx = t.clientX; ly = t.clientY;
+      }
+    }
+  }, { passive: false });
+  lookZone.addEventListener("touchend", () => { lookId = null; });
+
+  document.getElementById("tb-atk").ontouchstart = (e) => { e.preventDefault(); pushTouch(0, 0, false, true, false); };
+  document.getElementById("tb-jump").ontouchstart = (e) => { e.preventDefault(); pushTouch(0, 0, true, false, false); };
+  document.getElementById("tb-use").ontouchstart = (e) => { e.preventDefault(); pushTouch(0, 0, false, false, true); };
+  document.getElementById("tb-build").ontouchstart = (e) => {
+    e.preventDefault(); buildOn = !buildOn; e.currentTarget.classList.toggle("active", buildOn); pushTouch();
+  };
+  document.getElementById("tb-snap").ontouchstart = (e) => { e.preventDefault(); showToast(api_toggle_build_snap() ? "Snap ON" : "Free Angle"); };
+  document.getElementById("tb-part").ontouchstart = (e) => { e.preventDefault(); buildOn = true; showToast("Part: " + api_cycle_build_part().replace("build_","")); };
+  document.getElementById("tb-craft").ontouchstart = (e) => { e.preventDefault(); document.getElementById("craft-modal").classList.remove("hidden"); refreshCraft(); };
+  document.getElementById("tb-emote").ontouchstart = (e) => { e.preventDefault(); api_trigger_emote(3); };
+  const tbThr = document.getElementById("tb-thr");
+  tbThr.ontouchstart = (e) => { e.preventDefault(); thrVal = 1.0; pushTouch(); };
+  tbThr.ontouchend = () => { thrVal = 0.0; pushTouch(); };
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "shiprekd-relay",
+  "version": "1.0.0",
+  "description": "SHIPREKD! WebSocket signaling, lobby invites, and world save-state relay",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

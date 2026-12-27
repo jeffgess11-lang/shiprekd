@@ -1,0 +1,1111 @@
+use crate::items::ItemRegistry;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EntityKind {
+    Boar,
+    Crab,
+    Seagull,
+    Shark,
+    Fish,
+    Deer,
+    Wolf,
+    Bear,
+    IslanderWarrior,
+    IslanderArcher,
+    IslanderBlowgunner,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Entity {
+    pub id: u32,
+    pub kind: EntityKind,
+    pub pos: [f32; 3],
+    pub vel: [f32; 3],
+    pub hp: f32,
+    pub max_hp: f32,
+    pub hostile: bool,
+    pub ai_timer: f32,
+    pub attack_cd: f32,
+    pub funny_state: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResourceKind {
+    Tree,
+    Rock,
+    IronNode,
+    CopperNode,
+    BerryBush,
+    Shrine,
+    ScrapPile,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResourceNode {
+    pub id: u32,
+    pub kind: ResourceKind,
+    pub pos: [f32; 3],
+    pub hp: f32,
+    #[serde(default)]
+    pub activated: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlacedBuilding {
+    pub id: u32,
+    pub item_key: String,
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub hp: f32,
+    pub is_deer_blind: bool,
+    pub is_turret: bool,
+    #[serde(default)]
+    pub is_radar: bool,
+    #[serde(default)]
+    pub is_campfire: bool,
+    #[serde(default)]
+    pub turret_cd: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VehicleKind {
+    Raft,
+    Sailboat,
+    Motorboat,
+    Hovercraft,
+    Helicopter,
+    FighterJet,
+    BananaJet,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Vehicle {
+    pub id: u32,
+    pub kind: VehicleKind,
+    pub pos: [f32; 3],
+    pub vel: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    #[serde(default)]
+    pub roll: f32,
+    pub hp: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TerrainEdit {
+    pub x: f32,
+    pub z: f32,
+    pub radius: f32,
+    pub depth: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Canoe {
+    pub id: u32,
+    pub pos: [f32; 3],
+    pub target_x: f32,
+    pub target_z: f32,
+    pub landed: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Projectile {
+    pub pos: [f32; 3],
+    pub vel: [f32; 3],
+    pub damage: f32,
+    pub from_player: bool,
+    pub explosive: bool,
+    pub life: f32,
+    pub col: [f32; 3],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Weather {
+    Clear,
+    TropicalStorm,
+    BloodMoon,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FishingState {
+    Idle,
+    Waiting,
+    Biting,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RadarBlip {
+    pub dx: f32,
+    pub dz: f32,
+    pub kind: &'static str,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WorldState {
+    pub world_id: String,
+    pub seed: u32,
+    pub day: u32,
+    pub time_of_day: f32,
+    pub cutscene_seen: bool,
+    pub islander_alert: f32,
+    pub weather: Weather,
+    pub player_pos: [f32; 3],
+    pub player_yaw: f32,
+    pub player_pitch: f32,
+    pub player_hp: f32,
+    pub player_hunger: f32,
+    pub inventory: HashMap<u32, u16>,
+    pub pinned_recipe: Option<u32>,
+    pub active_vehicle: Option<u32>,
+    pub resources: Vec<ResourceNode>,
+    pub entities: Vec<Entity>,
+    pub buildings: Vec<PlacedBuilding>,
+    pub vehicles: Vec<Vehicle>,
+    #[serde(default)]
+    pub progression_tier: u8,
+    #[serde(default)]
+    pub equipped_weapon: Option<u32>,
+    #[serde(default)]
+    pub equipped_armor: Option<u32>,
+    #[serde(default)]
+    pub terrain_edits: Vec<TerrainEdit>,
+    #[serde(default)]
+    pub shrines_activated: u32,
+    #[serde(default)]
+    pub smoke_signal_active: bool,
+    #[serde(default)]
+    pub canoes: Vec<Canoe>,
+    #[serde(default)]
+    pub weather_timer: f32,
+    #[serde(default)]
+    pub lightning_flash: f32,
+    #[serde(default)]
+    pub boombox_timer: f32,
+    #[serde(default)]
+    pub raid_cooldown: f32,
+    #[serde(skip)]
+    pub projectiles: Vec<Projectile>,
+    #[serde(skip)]
+    pub particles: Vec<([f32; 3], [f32; 3], [f32; 3], f32)>,
+    #[serde(skip)]
+    pub fishing_state: FishingState,
+    #[serde(skip)]
+    pub fishing_bobber: Option<[f32; 3]>,
+    #[serde(skip)]
+    pub fishing_timer: f32,
+    #[serde(skip)]
+    pub active_emote: u8,
+    #[serde(skip)]
+    pub emote_timer: f32,
+    #[serde(skip)]
+    pub toasts: Vec<String>,
+    #[serde(skip)]
+    pub rng_state: u32,
+}
+
+impl Default for FishingState {
+    fn default() -> Self {
+        Self::Idle
+    }
+}
+
+impl WorldState {
+    pub fn new(world_id: String, seed: u32) -> Self {
+        let mut w = Self {
+            world_id,
+            seed,
+            day: 1,
+            time_of_day: 0.30,
+            cutscene_seen: false,
+            islander_alert: 0.0,
+            weather: Weather::Clear,
+            player_pos: [0.0, 2.2, 18.0],
+            player_yaw: 0.0,
+            player_pitch: -0.08,
+            player_hp: 100.0,
+            player_hunger: 100.0,
+            inventory: HashMap::new(),
+            pinned_recipe: None,
+            active_vehicle: None,
+            resources: Vec::new(),
+            entities: Vec::new(),
+            buildings: Vec::new(),
+            vehicles: Vec::new(),
+            progression_tier: 1,
+            equipped_weapon: None,
+            equipped_armor: None,
+            terrain_edits: Vec::new(),
+            shrines_activated: 0,
+            smoke_signal_active: false,
+            canoes: Vec::new(),
+            weather_timer: 45.0,
+            lightning_flash: 0.0,
+            boombox_timer: 0.0,
+            raid_cooldown: 25.0,
+            projectiles: Vec::new(),
+            particles: Vec::new(),
+            fishing_state: FishingState::Idle,
+            fishing_bobber: None,
+            fishing_timer: 0.0,
+            active_emote: 0,
+            emote_timer: 0.0,
+            toasts: Vec::new(),
+            rng_state: seed.max(1) ^ 0x9e3779b9,
+        };
+        w.populate_island();
+        w
+    }
+
+    pub fn base_terrain_height(seed: u32, x: f32, z: f32) -> f32 {
+        let d = (x * x + z * z).sqrt();
+        let island_mask = (1.0 - (d / 60.0)).clamp(-0.65, 1.0);
+        let s = (seed as f32) * 0.013;
+        let hill = ((x * 0.08 + s).sin() * (z * 0.08 - s).cos()) * 4.5
+            + ((x * 0.21).cos() * (z * 0.19).sin()) * 1.3;
+        let h = island_mask * 6.8 + hill * island_mask.max(0.0);
+        h.max(-2.6)
+    }
+
+    pub fn terrain_height(&self, x: f32, z: f32) -> f32 {
+        let mut h = Self::base_terrain_height(self.seed, x, z);
+        for e in &self.terrain_edits {
+            let dx = x - e.x;
+            let dz = z - e.z;
+            let d2 = dx * dx + dz * dz;
+            let r2 = e.radius * e.radius;
+            if d2 < r2 {
+                let falloff = 1.0 - (d2 / r2);
+                h -= e.depth * falloff;
+            }
+        }
+        h.max(-2.8)
+    }
+
+    pub fn push_toast(&mut self, msg: impl Into<String>) {
+        if self.toasts.len() >= 8 {
+            self.toasts.remove(0);
+        }
+        self.toasts.push(msg.into());
+    }
+
+    pub fn drain_toasts(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.toasts)
+    }
+
+    fn rng_next(&mut self) -> f32 {
+        if self.rng_state == 0 {
+            self.rng_state = self.seed.max(1);
+        }
+        self.rng_state = self.rng_state.wrapping_mul(1664525).wrapping_add(1013904223);
+        ((self.rng_state >> 8) as f32) / 16777216.0
+    }
+
+    fn rng(state: &mut u32) -> f32 {
+        *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        ((*state >> 8) as f32) / 16777216.0
+    }
+
+    pub fn spawn_particles(&mut self, origin: [f32; 3], col: [f32; 3], count: usize, speed: f32, max_particles: usize) {
+        for _ in 0..count {
+            if self.particles.len() >= max_particles {
+                break;
+            }
+            let vx = (self.rng_next() - 0.5) * speed * 2.0;
+            let vy = (self.rng_next() * 0.8 + 0.35) * speed;
+            let vz = (self.rng_next() - 0.5) * speed * 2.0;
+            let life = 0.45 + self.rng_next() * 0.65;
+            self.particles.push((origin, [vx, vy, vz], col, life));
+        }
+    }
+
+    fn populate_island(&mut self) {
+        let mut s = self.seed.max(1);
+
+        // Starter campfire on the beach
+        self.buildings.push(PlacedBuilding {
+            id: 1,
+            item_key: "build_thatch_campfire".into(),
+            pos: [2.0, Self::base_terrain_height(self.seed, 2.0, 15.0) + 0.3, 15.0],
+            yaw: 0.0,
+            hp: 150.0,
+            is_deer_blind: false,
+            is_turret: false,
+            is_radar: false,
+            is_campfire: true,
+            turret_cd: 0.0,
+        });
+
+        // 3 Secret Islander Shrines
+        let shrine_locs = [[0.0, -8.0], [-24.0, -14.0], [26.0, -10.0]];
+        for (idx, [sx, sz]) in shrine_locs.iter().enumerate() {
+            self.resources.push(ResourceNode {
+                id: (idx + 1) as u32,
+                kind: ResourceKind::Shrine,
+                pos: [*sx, Self::base_terrain_height(self.seed, *sx, *sz) + 1.2, *sz],
+                hp: 999.0,
+                activated: false,
+            });
+        }
+
+        let mut rid = 10u32;
+        for _ in 0..92 {
+            let angle = Self::rng(&mut s) * std::f32::consts::TAU;
+            let dist = 7.0 + Self::rng(&mut s) * 44.0;
+            let x = angle.cos() * dist;
+            let z = angle.sin() * dist;
+            let y = Self::base_terrain_height(self.seed, x, z);
+            if y < 0.45 {
+                continue;
+            }
+            let r = Self::rng(&mut s);
+            let kind = if r < 0.48 {
+                ResourceKind::Tree
+            } else if r < 0.68 {
+                ResourceKind::Rock
+            } else if r < 0.80 {
+                ResourceKind::BerryBush
+            } else if r < 0.88 {
+                ResourceKind::IronNode
+            } else if r < 0.94 {
+                ResourceKind::CopperNode
+            } else {
+                ResourceKind::ScrapPile
+            };
+            self.resources.push(ResourceNode {
+                id: rid,
+                kind,
+                pos: [x, y, z],
+                hp: if kind == ResourceKind::Tree { 40.0 } else { 55.0 },
+                activated: false,
+            });
+            rid += 1;
+        }
+
+        // Wildlife (including coastal Fish)
+        let kinds = [
+            EntityKind::Boar,
+            EntityKind::Crab,
+            EntityKind::Seagull,
+            EntityKind::Deer,
+            EntityKind::Wolf,
+            EntityKind::Bear,
+            EntityKind::Shark,
+            EntityKind::Fish,
+        ];
+        for i in 0..34 {
+            let kind = kinds[i % kinds.len()];
+            let angle = Self::rng(&mut s) * std::f32::consts::TAU;
+            let dist = match kind {
+                EntityKind::Shark => 58.0 + Self::rng(&mut s) * 14.0,
+                EntityKind::Fish => 45.0 + Self::rng(&mut s) * 9.0,
+                EntityKind::Crab => 36.0 + Self::rng(&mut s) * 10.0,
+                _ => 6.0 + Self::rng(&mut s) * 34.0,
+            };
+            let x = angle.cos() * dist;
+            let z = angle.sin() * dist;
+            let y = match kind {
+                EntityKind::Seagull => 8.5 + Self::rng(&mut s) * 4.5,
+                EntityKind::Shark => -0.35,
+                EntityKind::Fish => -0.55,
+                _ => Self::base_terrain_height(self.seed, x, z).max(0.2),
+            };
+            let max_hp = match kind {
+                EntityKind::Bear | EntityKind::Shark => 95.0,
+                EntityKind::Boar | EntityKind::Wolf => 48.0,
+                EntityKind::Deer => 36.0,
+                EntityKind::Fish => 14.0,
+                _ => 26.0,
+            };
+            self.entities.push(Entity {
+                id: (i + 1) as u32,
+                kind,
+                pos: [x, y, z],
+                vel: [0.0; 3],
+                hp: max_hp,
+                max_hp,
+                hostile: matches!(kind, EntityKind::Wolf | EntityKind::Bear | EntityKind::Shark),
+                ai_timer: Self::rng(&mut s) * 3.5,
+                attack_cd: 0.5,
+                funny_state: 0,
+            });
+        }
+    }
+
+    pub fn is_player_stealthed(&self) -> bool {
+        self.buildings.iter().any(|b| {
+            b.is_deer_blind
+                && (b.pos[0] - self.player_pos[0]).abs() < 2.8
+                && (b.pos[2] - self.player_pos[2]).abs() < 2.8
+                && (self.player_pos[1] - b.pos[1]).abs() < 4.8
+        })
+    }
+
+    pub fn has_radar_tower(&self) -> bool {
+        self.buildings.iter().any(|b| b.is_radar)
+    }
+
+    pub fn radar_blips(&self) -> Vec<RadarBlip> {
+        let px = self.player_pos[0];
+        let pz = self.player_pos[2];
+        let mut blips = Vec::new();
+        for e in &self.entities {
+            let dx = e.pos[0] - px;
+            let dz = e.pos[2] - pz;
+            if dx * dx + dz * dz < 85.0 * 85.0 {
+                let kind = if matches!(
+                    e.kind,
+                    EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner
+                ) {
+                    "islander"
+                } else if e.hostile {
+                    "hostile"
+                } else {
+                    "wildlife"
+                };
+                blips.push(RadarBlip { dx, dz, kind });
+            }
+        }
+        for r in &self.resources {
+            if r.kind == ResourceKind::Shrine {
+                blips.push(RadarBlip {
+                    dx: r.pos[0] - px,
+                    dz: r.pos[2] - pz,
+                    kind: "shrine",
+                });
+            }
+        }
+        for v in &self.vehicles {
+            blips.push(RadarBlip {
+                dx: v.pos[0] - px,
+                dz: v.pos[2] - pz,
+                kind: "vehicle",
+            });
+        }
+        blips
+    }
+
+    pub fn trigger_emote(&mut self, emote_id: u8) {
+        self.active_emote = emote_id;
+        self.emote_timer = 4.5;
+        let label = match emote_id {
+            1 => "🕺 Oasis Shuffle!",
+            2 => "👋 Castaway Wave!",
+            3 => "🦀 CRAB RAVE!",
+            4 => "🎸 Driftwood Air Guitar!",
+            5 => "🤸 Sand Backflip!",
+            _ => "",
+        };
+        if !label.is_empty() {
+            self.push_toast(label);
+        }
+    }
+
+    pub fn is_crab_rave_active(&self) -> bool {
+        self.active_emote == 3 || self.boombox_timer > 0.0
+    }
+
+    pub fn fishing_action(&mut self, registry: &ItemRegistry, max_particles: usize) -> String {
+        match self.fishing_state {
+            FishingState::Idle => {
+                let bx = self.player_pos[0] + self.player_yaw.sin() * 8.0;
+                let bz = self.player_pos[2] - self.player_yaw.cos() * 8.0;
+                let th = self.terrain_height(bx, bz);
+                if th > 0.6 {
+                    let msg = "Cast toward the ocean shoreline!".to_string();
+                    self.push_toast(msg.clone());
+                    return msg;
+                }
+                self.fishing_bobber = Some([bx, -0.35, bz]);
+                self.fishing_state = FishingState::Waiting;
+                self.fishing_timer = 2.0 + self.rng_next() * 3.0;
+                self.spawn_particles([bx, -0.2, bz], [0.75, 0.92, 1.0], 8, 3.2, max_particles);
+                let msg = "🎣 Line cast! Wait for splash...".to_string();
+                self.push_toast(msg.clone());
+                msg
+            }
+            FishingState::Waiting => {
+                self.fishing_state = FishingState::Idle;
+                self.fishing_bobber = None;
+                let msg = "Reeled in too early!".to_string();
+                self.push_toast(msg.clone());
+                msg
+            }
+            FishingState::Biting => {
+                let bob = self.fishing_bobber.unwrap_or(self.player_pos);
+                self.fishing_state = FishingState::Idle;
+                self.fishing_bobber = None;
+                let keys = ItemRegistry::raw_fish_keys();
+                let idx = (self.rng_next() * keys.len() as f32) as usize % keys.len();
+                let key = keys[idx];
+                let id = registry.id_of(key);
+                *self.inventory.entry(id).or_insert(0) += 1;
+                let fname = registry
+                    .items
+                    .get(id as usize)
+                    .map(|d| d.name.clone())
+                    .unwrap_or_else(|| key.to_string());
+                self.spawn_particles(bob, [0.4, 0.85, 1.0], 14, 4.5, max_particles);
+                let msg = format!("🐟 Caught {}!", fname);
+                self.push_toast(msg.clone());
+                msg
+            }
+        }
+    }
+
+    pub fn armor_defense(&self, registry: &ItemRegistry) -> f32 {
+        self.equipped_armor
+            .and_then(|id| registry.items.get(id as usize))
+            .map(|d| d.defense)
+            .unwrap_or(0.0)
+    }
+
+    pub fn step(&mut self, dt: f32, registry: &ItemRegistry, max_particles: usize) {
+        self.time_of_day += dt * 0.008;
+        if self.time_of_day >= 1.0 {
+            self.time_of_day -= 1.0;
+            self.day += 1;
+            self.push_toast(format!("☀️ Day {}", self.day));
+            if self.day >= 4 || self.shrines_activated >= 1 || self.smoke_signal_active {
+                self.islander_alert = (self.islander_alert + 0.3).min(1.0);
+                self.spawn_canoe_raid();
+            }
+        }
+
+        // Dynamic Weather Events
+        self.weather_timer -= dt;
+        self.lightning_flash = (self.lightning_flash - dt * 3.0).max(0.0);
+        if self.weather_timer <= 0.0 {
+            let r = self.rng_next();
+            let is_night = (self.time_of_day * std::f32::consts::TAU).sin() < 0.0;
+            self.weather = if self.day >= 4 && is_night && r < 0.45 {
+                self.push_toast("🌕 Blood Moon rises!");
+                Weather::BloodMoon
+            } else if r < 0.32 {
+                self.push_toast("⛈️ Tropical Storm rolling in!");
+                Weather::TropicalStorm
+            } else {
+                Weather::Clear
+            };
+            self.weather_timer = 38.0 + self.rng_next() * 35.0;
+        }
+        if self.weather == Weather::TropicalStorm {
+            if self.rng_next() < dt * 0.16 {
+                self.lightning_flash = 0.75;
+            }
+            if self.particles.len() < max_particles {
+                let rx = self.player_pos[0] + (self.rng_next() - 0.5) * 32.0;
+                let rz = self.player_pos[2] + (self.rng_next() - 0.5) * 32.0;
+                self.particles.push(([rx, self.player_pos[1] + 14.0, rz], [1.2, -22.0, 0.5], [0.68, 0.82, 0.96], 0.8));
+            }
+        }
+
+        // Emote & Boombox timers
+        if self.emote_timer > 0.0 {
+            self.emote_timer -= dt;
+            if self.emote_timer <= 0.0 {
+                self.active_emote = 0;
+            }
+        }
+        if self.boombox_timer > 0.0 {
+            self.boombox_timer = (self.boombox_timer - dt).max(0.0);
+        }
+
+        // Survival stats
+        self.player_hunger = (self.player_hunger - dt * 0.16).max(0.0);
+        if self.player_hunger <= 0.0 {
+            self.player_hp = (self.player_hp - dt * 1.4).max(0.0);
+        }
+
+        // Fishing timer
+        match self.fishing_state {
+            FishingState::Waiting => {
+                self.fishing_timer -= dt;
+                if self.fishing_timer <= 0.0 {
+                    self.fishing_state = FishingState::Biting;
+                    self.fishing_timer = 3.2;
+                    if let Some(b) = self.fishing_bobber {
+                        self.spawn_particles(b, [0.9, 0.98, 1.0], 10, 3.8, max_particles);
+                    }
+                    self.push_toast("💦 BITE! Press E / USE to reel!");
+                }
+            }
+            FishingState::Biting => {
+                self.fishing_timer -= dt;
+                if self.fishing_timer <= 0.0 {
+                    self.fishing_state = FishingState::Idle;
+                    self.fishing_bobber = None;
+                    self.push_toast("Fish got away!");
+                }
+            }
+            FishingState::Idle => {}
+        }
+
+        // Phase 2 raid trigger check
+        let phase2 = self.day >= 4
+            || self.buildings.len() >= 6
+            || self.smoke_signal_active
+            || self.shrines_activated >= 1;
+        if phase2 {
+            self.islander_alert = (self.islander_alert + dt * 0.008).min(1.0);
+            self.raid_cooldown -= dt;
+            if self.raid_cooldown <= 0.0 && self.entities.len() < 48 {
+                self.spawn_canoe_raid();
+                self.raid_cooldown = 42.0;
+            }
+        }
+
+        // Canoe movement & landing
+        let mut newly_landed = Vec::new();
+        for c in &mut self.canoes {
+            if c.landed {
+                continue;
+            }
+            let dx = c.target_x - c.pos[0];
+            let dz = c.target_z - c.pos[2];
+            let dist = (dx * dx + dz * dz).sqrt();
+            if dist < 2.5 {
+                c.landed = true;
+                newly_landed.push((c.pos[0], c.pos[2]));
+            } else {
+                let spd = 6.2;
+                c.pos[0] += (dx / dist) * spd * dt;
+                c.pos[2] += (dz / dist) * spd * dt;
+                c.pos[1] = -0.15 + (c.pos[0] * 0.4).sin() * 0.1;
+            }
+        }
+        for (lx, lz) in newly_landed {
+            self.spawn_islanders_at(lx, lz);
+            self.push_toast("🚨 Islander canoe landed!");
+        }
+
+        // Campfire embers
+        let campfire_coords: Vec<[f32; 3]> = self
+            .buildings
+            .iter()
+            .filter(|b| b.is_campfire)
+            .map(|b| b.pos)
+            .collect();
+        for pos in campfire_coords {
+            if self.rng_next() < dt * 4.0 && self.particles.len() < max_particles {
+                let vx = (self.rng_next() - 0.5) * 0.8;
+                let vy = 2.2 + self.rng_next() * 1.4;
+                let vz = (self.rng_next() - 0.5) * 0.8;
+                self.particles.push((
+                    [pos[0], pos[1] + 0.5, pos[2]],
+                    [vx, vy, vz],
+                    [1.0, 0.52, 0.12],
+                    0.75,
+                ));
+            }
+        }
+
+        let stealthed = self.is_player_stealthed();
+        let px = self.player_pos[0];
+        let py = self.player_pos[1];
+        let pz = self.player_pos[2];
+        let defense = self.armor_defense(registry);
+        let dmg_mult = 100.0 / (100.0 + defense * 0.8);
+        let rave_global = self.is_crab_rave_active();
+
+        // Update Entities
+        let mut new_projectiles: Vec<Projectile> = Vec::new();
+        let mut steal_event = false;
+        let mut rand_vals: Vec<(f32, f32)> = Vec::with_capacity(self.entities.len());
+        for _ in 0..self.entities.len() {
+            rand_vals.push((self.rng_next(), self.rng_next()));
+        }
+        let campfire_positions: Vec<[f32; 3]> = self
+            .buildings
+            .iter()
+            .filter(|b| b.is_campfire)
+            .map(|b| b.pos)
+            .collect();
+
+        for (idx, e) in self.entities.iter_mut().enumerate() {
+            let (r1, r2) = rand_vals[idx];
+            e.ai_timer -= dt;
+            e.attack_cd -= dt;
+
+            let dx = px - e.pos[0];
+            let dz = pz - e.pos[2];
+            let dist = (dx * dx + dz * dz).sqrt().max(0.1);
+
+            if e.ai_timer <= 0.0 {
+                e.ai_timer = 1.6 + r1 * 1.6;
+                e.funny_state = (e.funny_state + 1) % 4;
+
+                match e.kind {
+                    EntityKind::Crab => {
+                        let near_fire = campfire_positions.iter().any(|cp| {
+                            (cp[0] - e.pos[0]).powi(2) + (cp[2] - e.pos[2]).powi(2) < 144.0
+                        });
+                        if rave_global || near_fire {
+                            e.funny_state = 2; // Crab Rave!
+                            e.vel[0] = (r1 - 0.5) * 3.0;
+                            e.vel[2] = (r2 - 0.5) * 3.0;
+                        } else {
+                            // Sideways scuttle
+                            let ang = (e.id as f32 * 1.3) + (e.funny_state as f32 * 1.57);
+                            e.vel[0] = ang.cos() * 2.1;
+                            e.vel[2] = ang.sin() * 2.1;
+                        }
+                    }
+                    EntityKind::Seagull => {
+                        if !stealthed && dist < 18.0 && r1 < 0.38 {
+                            // Dive to steal snack!
+                            e.funny_state = 3;
+                            e.vel[0] = (dx / dist) * 7.5;
+                            e.vel[2] = (dz / dist) * 7.5;
+                        } else {
+                            let ang = (e.id as f32 * 0.9) + (e.funny_state as f32 * 1.2);
+                            e.vel[0] = ang.cos() * 4.0;
+                            e.vel[2] = ang.sin() * 4.0;
+                        }
+                    }
+                    EntityKind::Boar => {
+                        if e.hostile && !stealthed && dist < 24.0 {
+                            if e.funny_state == 3 {
+                                // Funny charge-and-trip!
+                                e.vel[0] = 0.0;
+                                e.vel[2] = 0.0;
+                            } else {
+                                e.vel[0] = (dx / dist) * 6.5;
+                                e.vel[2] = (dz / dist) * 6.5;
+                            }
+                        } else {
+                            let ang = r1 * std::f32::consts::TAU;
+                            e.vel[0] = ang.cos() * 2.0;
+                            e.vel[2] = ang.sin() * 2.0;
+                        }
+                    }
+                    EntityKind::Deer => {
+                        if !stealthed && dist < 14.0 {
+                            // Bolt away if spotted outside Deer Blind
+                            e.vel[0] = -(dx / dist) * 7.2;
+                            e.vel[2] = -(dz / dist) * 7.2;
+                        } else {
+                            let ang = r1 * std::f32::consts::TAU;
+                            e.vel[0] = ang.cos() * 1.5;
+                            e.vel[2] = ang.sin() * 1.5;
+                        }
+                    }
+                    EntityKind::Fish => {
+                        let ang = (e.id as f32 * 1.1) + r1 * std::f32::consts::TAU;
+                        e.vel[0] = ang.cos() * 2.6;
+                        e.vel[2] = ang.sin() * 2.6;
+                    }
+                    _ => {
+                        if e.hostile && !stealthed && dist < 28.0 {
+                            let spd = match e.kind {
+                                EntityKind::Wolf | EntityKind::IslanderWarrior => 5.4,
+                                EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => 3.5,
+                                EntityKind::Bear => {
+                                    if e.funny_state == 2 { 0.0 } else { 4.2 } // Bear stands & roars!
+                                }
+                                _ => 3.8,
+                            };
+                            e.vel[0] = (dx / dist) * spd;
+                            e.vel[2] = (dz / dist) * spd;
+                        } else {
+                            let ang = (e.id as f32 * 1.7) + (e.funny_state as f32 * 1.57);
+                            e.vel[0] = ang.cos() * 2.1;
+                            e.vel[2] = ang.sin() * 2.1;
+                        }
+                    }
+                }
+            }
+
+            e.pos[0] += e.vel[0] * dt;
+            e.pos[2] += e.vel[2] * dt;
+            let th = Self::base_terrain_height(self.seed, e.pos[0], e.pos[2]);
+
+            match e.kind {
+                EntityKind::Seagull => {
+                    let target_y = if e.funny_state == 3 && !stealthed {
+                        (py + 0.8).max(2.0)
+                    } else {
+                        8.5 + (e.ai_timer * 2.2).sin() * 1.4
+                    };
+                    e.pos[1] += (target_y - e.pos[1]) * dt * 2.5;
+                    if e.funny_state == 3 && dist < 2.2 && e.attack_cd <= 0.0 {
+                        e.attack_cd = 6.0;
+                        e.funny_state = 0;
+                        steal_event = true;
+                    }
+                }
+                EntityKind::Shark => {
+                    e.pos[1] = -0.35;
+                    if th > -0.2 {
+                        e.vel[0] = -e.vel[0];
+                        e.vel[2] = -e.vel[2];
+                    }
+                }
+                EntityKind::Fish => {
+                    e.pos[1] = -0.55 + (e.ai_timer * 3.0).sin() * 0.1;
+                    if th > -0.2 {
+                        e.vel[0] = -e.vel[0];
+                        e.vel[2] = -e.vel[2];
+                    }
+                }
+                EntityKind::Crab => {
+                    let bounce = if e.funny_state == 2 {
+                        ((e.ai_timer * 14.0).sin().abs()) * 0.75
+                    } else {
+                        0.0
+                    };
+                    e.pos[1] = th.max(0.2) + bounce;
+                }
+                _ => {
+                    e.pos[1] = th.max(0.2);
+                }
+            }
+
+            // Ranged Islander attacks
+            if matches!(e.kind, EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner)
+                && !stealthed
+                && dist < 26.0
+                && e.attack_cd <= 0.0
+            {
+                e.attack_cd = if e.kind == EntityKind::IslanderBlowgunner { 2.0 } else { 2.8 };
+                let spd = 22.0;
+                new_projectiles.push(Projectile {
+                    pos: [e.pos[0], e.pos[1] + 1.2, e.pos[2]],
+                    vel: [(dx / dist) * spd, (py - e.pos[1]) / dist * spd * 0.4, (dz / dist) * spd],
+                    damage: if e.kind == EntityKind::IslanderBlowgunner { 6.0 } else { 10.0 },
+                    from_player: false,
+                    explosive: false,
+                    life: 2.2,
+                    col: if e.kind == EntityKind::IslanderBlowgunner {
+                        [0.35, 0.95, 0.25]
+                    } else {
+                        [0.95, 0.82, 0.42]
+                    },
+                });
+            }
+
+            // Melee damage
+            if e.hostile && !stealthed && dist < 2.2 && (e.pos[1] - py).abs() < 3.0 && e.attack_cd <= 0.0 {
+                e.attack_cd = 1.0;
+                let hit = match e.kind {
+                    EntityKind::Bear => 14.0,
+                    EntityKind::Shark => 15.0,
+                    EntityKind::IslanderWarrior => 12.0,
+                    _ => 8.0,
+                };
+                self.player_hp = (self.player_hp - hit * dmg_mult).max(0.0);
+            }
+        }
+
+        if steal_event {
+            let stolen = self.inventory.iter().find_map(|(&id, &cnt)| {
+                if cnt > 0 {
+                    let def = registry.items.get(id as usize)?;
+                    if matches!(def.category, crate::items::ItemCategory::Flora | crate::items::ItemCategory::Fish) {
+                        return Some((id, def.name.clone()));
+                    }
+                }
+                None
+            });
+            if let Some((id, name)) = stolen {
+                if let Some(c) = self.inventory.get_mut(&id) {
+                    *c -= 1;
+                }
+                self.push_toast(format!("🪶 A seagull stole your {}!", name));
+            }
+        }
+
+        // Auto-Turrets
+        for b in &mut self.buildings {
+            if !b.is_turret {
+                continue;
+            }
+            b.turret_cd -= dt;
+            if b.turret_cd <= 0.0 {
+                if let Some(target) = self.entities.iter().find(|e| {
+                    e.hostile
+                        && (e.pos[0] - b.pos[0]).powi(2) + (e.pos[2] - b.pos[2]).powi(2) < 26.0 * 26.0
+                }) {
+                    b.turret_cd = 0.6;
+                    let dx = target.pos[0] - b.pos[0];
+                    let dy = (target.pos[1] + 0.6) - (b.pos[1] + 1.0);
+                    let dz = target.pos[2] - b.pos[2];
+                    let d = (dx * dx + dy * dy + dz * dz).sqrt().max(0.1);
+                    new_projectiles.push(Projectile {
+                        pos: [b.pos[0], b.pos[1] + 1.2, b.pos[2]],
+                        vel: [(dx / d) * 38.0, (dy / d) * 38.0, (dz / d) * 38.0],
+                        damage: 24.0,
+                        from_player: true,
+                        explosive: false,
+                        life: 1.8,
+                        col: [0.25, 0.92, 1.0],
+                    });
+                }
+            }
+        }
+
+        self.projectiles.extend(new_projectiles);
+
+        // Update Projectiles & Missiles + Collision + Craters
+        let mut craters = Vec::new();
+        let mut bursts = Vec::new();
+        let mut kill_ids = Vec::new();
+
+        for proj in &mut self.projectiles {
+            proj.pos[0] += proj.vel[0] * dt;
+            proj.pos[1] += proj.vel[1] * dt;
+            proj.pos[2] += proj.vel[2] * dt;
+            proj.life -= dt;
+
+            if proj.from_player {
+                let mut hit = false;
+                for e in &mut self.entities {
+                    let dx = e.pos[0] - proj.pos[0];
+                    let dy = (e.pos[1] + 0.6) - proj.pos[1];
+                    let dz = e.pos[2] - proj.pos[2];
+                    if dx * dx + dy * dy + dz * dz < 2.4 {
+                        hit = true;
+                        e.hp -= proj.damage;
+                        e.hostile = true;
+                        if e.hp <= 0.0 {
+                            kill_ids.push(e.id);
+                        }
+                        break;
+                    }
+                }
+                let th = Self::base_terrain_height(self.seed, proj.pos[0], proj.pos[2]);
+                if proj.pos[1] <= th {
+                    hit = true;
+                }
+                if hit {
+                    proj.life = 0.0;
+                    if proj.explosive {
+                        craters.push((proj.pos[0], proj.pos[2], 3.2, 1.1));
+                        bursts.push((proj.pos, [1.0, 0.48, 0.1], 18));
+                        // AoE damage
+                        for e in &mut self.entities {
+                            let d2 = (e.pos[0] - proj.pos[0]).powi(2) + (e.pos[2] - proj.pos[2]).powi(2);
+                            if d2 < 36.0 {
+                                e.hp -= proj.damage * 0.85;
+                                e.hostile = true;
+                                if e.hp <= 0.0 {
+                                    kill_ids.push(e.id);
+                                }
+                            }
+                        }
+                    } else {
+                        bursts.push((proj.pos, proj.col, 4));
+                    }
+                }
+            } else {
+                let d2 = (proj.pos[0] - px).powi(2) + (proj.pos[1] - py).powi(2) + (proj.pos[2] - pz).powi(2);
+                if d2 < 2.5 {
+                    self.player_hp = (self.player_hp - proj.damage * dmg_mult).max(0.0);
+                    proj.life = 0.0;
+                }
+            }
+        }
+        self.projectiles.retain(|p| p.life > 0.0);
+
+        for (cx, cz, r, depth) in craters {
+            if self.terrain_edits.len() < 40 {
+                self.terrain_edits.push(TerrainEdit { x: cx, z: cz, radius: r, depth });
+            }
+        }
+        for (pos, col, cnt) in bursts {
+            self.spawn_particles(pos, col, cnt, 7.5, max_particles);
+        }
+
+        if !kill_ids.is_empty() {
+            let mut drops = Vec::new();
+            self.entities.retain(|e| {
+                if kill_ids.contains(&e.id) || e.hp <= 0.0 {
+                    drops.push(e.kind);
+                    false
+                } else {
+                    true
+                }
+            });
+            for k in drops {
+                self.grant_entity_loot(k, registry);
+            }
+        }
+
+        // Particles
+        for p in &mut self.particles {
+            p.0[0] += p.1[0] * dt;
+            p.0[1] += p.1[1] * dt;
+            p.0[2] += p.1[2] * dt;
+            p.1[1] -= 9.8 * dt;
+            p.3 -= dt;
+        }
+        self.particles.retain(|p| p.3 > 0.0);
+    }
+
+    pub fn grant_entity_loot(&mut self, kind: EntityKind, registry: &ItemRegistry) {
+        let mut add = |k: &str, c: u16| {
+            let id = registry.id_of(k);
+            *self.inventory.entry(id).or_insert(0) += c;
+        };
+        match kind {
+            EntityKind::Boar => { add("raw_boar", 2); add("hide", 1); add("bone", 1); }
+            EntityKind::Crab => { add("raw_crab", 2); add("bone", 1); }
+            EntityKind::Seagull => { add("raw_seagull", 1); add("feather", 2); }
+            EntityKind::Shark => { add("raw_shark", 3); add("raw_sharkfin", 1); add("bone", 2); }
+            EntityKind::Fish => { add("raw_snapper", 2); }
+            EntityKind::Deer => { add("raw_deer", 2); add("hide", 2); }
+            EntityKind::Wolf => { add("raw_wolf", 2); add("hide", 2); }
+            EntityKind::Bear => { add("raw_bear", 3); add("hide", 3); add("bone", 2); }
+            EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => {
+                add("relic_shard", 1);
+                add("electronics", 2);
+                add("steel", 2);
+                add("fuel", 1);
+                add("raw_islanderration", 1);
+            }
+        }
+    }
+
+    pub fn spawn_canoe_raid(&mut self) {
+        let ang = self.rng_next() * std::f32::consts::TAU;
+        let sx = ang.cos() * 72.0;
+        let sz = ang.sin() * 72.0;
+        let tx = ang.cos() * 44.0;
+        let tz = ang.sin() * 44.0;
+        let id = (self.canoes.len() as u32) + 1;
+        self.canoes.push(Canoe {
+            id,
+            pos: [sx, -0.15, sz],
+            target_x: tx,
+            target_z: tz,
+            landed: false,
+        });
+        self.push_toast("🛶 Islander canoe spotted offshore!");
+    }
+
+    pub fn spawn_islanders_at(&mut self, x: f32, z: f32) {
+        let base_id = (self.entities.len() as u32) + 200;
+        let types = [
+            EntityKind::IslanderWarrior,
+            EntityKind::IslanderArcher,
+            EntityKind::IslanderBlowgunner,
+        ];
+        for (i, kind) in types.iter().enumerate() {
+            let ox = x + (i as f32 - 1.0) * 2.2;
+            let oz = z + 1.5;
+            self.entities.push(Entity {
+                id: base_id + i as u32,
+                kind: *kind,
+                pos: [ox, self.terrain_height(ox, oz).max(0.3), oz],
+                vel: [0.0; 3],
+                hp: 80.0,
+                max_hp: 80.0,
+                hostile: true,
+                ai_timer: 0.4,
+                attack_cd: 0.8,
+                funny_state: 0,
+            });
+        }
+    }
+}
