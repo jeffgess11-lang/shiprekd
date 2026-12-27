@@ -23,6 +23,8 @@ export function api_save_world_json(): string;
 
 export function api_set_graphics(preset: string, jitter: boolean): void;
 
+export function api_set_pipeline_flags(bloom: boolean, shadows: boolean, fog: boolean): void;
+
 export function api_start_game(world_id: string, skip_cutscene: boolean): void;
 
 export function api_toggle_build_snap(): boolean;
@@ -52,6 +54,7 @@ export interface InitOutput {
     readonly api_remove_peer: (a: number, b: number) => void;
     readonly api_save_world_json: () => [number, number];
     readonly api_set_graphics: (a: number, b: number, c: number) => void;
+    readonly api_set_pipeline_flags: (a: number, b: number, c: number) => void;
     readonly api_start_game: (a: number, b: number, c: number) => void;
     readonly api_toggle_build_snap: () => number;
     readonly api_touch_input: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
@@ -61,7 +64,7 @@ export interface InitOutput {
     readonly start: () => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___f64______true_: (a: number, b: number, c: number) => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__20: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__21: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke_______true_: (a: number, b: number) => void;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;

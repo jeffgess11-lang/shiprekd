@@ -117,7 +117,7 @@
           <option value="crisp">Crisp Retro (720p)</option>
           <option value="overdrive">Overdrive (Native)</option>
         </select>
-        <label style="font-size:.74rem;font-weight:700;"><input type="checkbox" id="gfx-jitter" checked /> PS1 Jitter</label>
+        <label style="font-size:.74rem;font-weight:700;"><input type="checkbox" id="gfx-jitter" /> PS1 Jitter</label>
       </div>
     </div>
     <div style="display:flex; gap:10px; align-items:center;">
@@ -233,7 +233,10 @@
         <option value="crisp">Crisp Retro (720p / Shadow Map / Caustics)</option>
         <option value="overdrive">Overdrive (Native / Sky Gradient / Reflections)</option>
       </select>
-      <label style="font-size:.82rem;"><input type="checkbox" id="pause-jitter" checked /> PS1 Vertex Jitter</label>
+      <label style="font-size:.82rem;"><input type="checkbox" id="pause-jitter" /> PS1 Vertex Jitter</label>
+      <label style="font-size:.82rem;"><input type="checkbox" id="pause-bloom" checked /> HDR Emissive Bloom</label>
+      <label style="font-size:.82rem;"><input type="checkbox" id="pause-shadows" checked /> Soft PCF Shadows</label>
+      <label style="font-size:.82rem;"><input type="checkbox" id="pause-fog" checked /> Volumetric Fog &amp; God Rays</label>
       <label style="font-size:.82rem;"><input type="checkbox" id="pause-touch" /> Show Touch Controls (iPad)</label>
       <button class="btn btn-green" id="btn-save-now">💾 Save World Now</button>
       <button class="btn btn-sec" id="btn-settings-close">Resume</button>
@@ -244,7 +247,7 @@
 
 <script type="module">
   import init, {
-    api_start_game, api_set_graphics, api_get_craftables,
+    api_start_game, api_set_graphics, api_set_pipeline_flags, api_get_craftables,
     api_craft_recipe, api_pin_recipe, api_get_inventory,
     api_use_item, api_toggle_build_snap, api_cycle_build_part,
     api_trigger_emote, api_fish_action, api_save_world_json,
@@ -505,6 +508,14 @@
   document.getElementById("gfx-jitter").onchange = (e) => applyGfx(document.getElementById("lobby-gfx").value, e.target.checked);
   document.getElementById("pause-gfx").onchange = (e) => applyGfx(e.target.value, document.getElementById("pause-jitter").checked);
   document.getElementById("pause-jitter").onchange = (e) => applyGfx(document.getElementById("pause-gfx").value, e.target.checked);
+  const applyPipeline = () => api_set_pipeline_flags(
+    document.getElementById("pause-bloom").checked,
+    document.getElementById("pause-shadows").checked,
+    document.getElementById("pause-fog").checked,
+  );
+  document.getElementById("pause-bloom").onchange = applyPipeline;
+  document.getElementById("pause-shadows").onchange = applyPipeline;
+  document.getElementById("pause-fog").onchange = applyPipeline;
   document.getElementById("pause-touch").onchange = (e) => document.getElementById("touch-ui").classList.toggle("hidden", !e.target.checked);
 
   document.getElementById("btn-play").onclick = () => {

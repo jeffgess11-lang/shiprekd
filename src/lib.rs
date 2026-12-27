@@ -1,4 +1,5 @@
 mod items;
+mod models;
 mod renderer;
 mod world;
 
@@ -11,7 +12,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent, WebGl2RenderingContext};
 use world::{
-    EntityKind, FishingState, PlacedBuilding, Projectile, ResourceKind, Vehicle, VehicleKind,
+    FishingState, PlacedBuilding, Projectile, ResourceKind, Vehicle, VehicleKind,
     Weather, WorldState,
 };
 
@@ -733,37 +734,15 @@ impl Engine {
         );
 
         // Stormy ocean
-        self.renderer.push_box([0.0, -0.5 + (ct * 3.0).sin() * 0.25, 0.0], [180.0, 0.2, 180.0], [0.08, 0.32, 0.56], 1);
+        models::draw_ocean(&mut self.renderer, (ct * 3.0).sin() * 0.25);
         self.renderer.flush_batch(1, 0);
 
-        // Island terrain in distance
-        for gx in (-44..=44).step_by(8) {
-            for gz in (-44..=44).step_by(8) {
-                let h = WorldState::base_terrain_height(self.world.seed, gx as f32, gz as f32);
-                let col = if h < 1.2 { [0.9, 0.82, 0.58] } else { [0.22, 0.58, 0.24] };
-                self.renderer.push_box([gx as f32, h - 1.5, gz as f32], [4.05, 1.5, 4.05], col, 0);
-            }
-        }
+        // Smooth island terrain in distance
+        models::draw_terrain(&mut self.renderer, &self.world, 4);
 
-        // Animated 3D Ship that splits in half at ct == 4.0s!
+        // Detailed Galleon splitting in half at ct == 4.0s!
         let ship_z = 36.0 - (ct.min(8.0)) * 1.6;
-        if ct < 4.0 {
-            let roll = (ct * 2.6).sin() * 0.22;
-            let pitch = (ct * 1.9).cos() * 0.14;
-            self.renderer.push_oriented_box([0.0, 1.2, ship_z], [2.2, 1.2, 5.2], 0.0, pitch, roll, [0.46, 0.28, 0.14], 7);
-            self.renderer.push_oriented_box([0.0, 4.2, ship_z], [0.22, 2.8, 0.22], 0.0, pitch, roll, [0.36, 0.22, 0.10], 2);
-            self.renderer.push_oriented_box([0.0, 4.6, ship_z - 0.6], [2.0, 1.8, 0.12], 0.0, pitch, roll, [0.92, 0.88, 0.78], 15);
-        } else if ct < 9.5 {
-            let s = (ct - 4.0) * 0.9;
-            // Bow half tilting forward and sinking
-            self.renderer.push_oriented_box([-s * 0.9, 1.0 - s * 0.55, ship_z - 2.6], [2.1, 1.1, 2.6], 0.25, -s * 0.22, s * 0.18, [0.44, 0.26, 0.12], 7);
-            // Stern half tilting back and sinking
-            self.renderer.push_oriented_box([s * 1.0, 1.0 - s * 0.45, ship_z + 2.6], [2.1, 1.1, 2.6], -0.3, s * 0.24, -s * 0.2, [0.38, 0.22, 0.10], 7);
-            // Lightning bolt flash in sky
-            if storm_flash > 0.2 {
-                self.renderer.push_box([0.0, 14.0, ship_z], [0.45, 16.0, 0.45], [0.92, 0.96, 1.0], 14);
-            }
-        }
+        models::draw_galleon(&mut self.renderer, ct, ship_z, storm_flash);
 
         self.renderer.flush_batch(0, 0);
         self.renderer.end_frame(self.canvas_w as i32, self.canvas_h as i32);
@@ -795,21 +774,24 @@ impl Engine {
             }
         };
 
-        // Optional Shadow Map Pass (CrispRetro / Overdrive)
+        // Optional 1024x1024 Soft PCF Shadow Map Pass (CrispRetro / Overdrive)
         self.renderer.begin_shadow_pass(&light_vp);
         if self.renderer.shadow_ready {
             for r in &self.world.resources {
                 if r.kind == ResourceKind::Tree {
-                    self.renderer.push_shadow_box([r.pos[0], r.pos[1] + 2.0, r.pos[2]], [1.1, 2.0, 1.1]);
+                    self.renderer.push_shadow_box([r.pos[0], r.pos[1] + 2.5, r.pos[2]], [1.4, 2.5, 1.4]);
                 } else {
-                    self.renderer.push_shadow_box(r.pos, [0.8, 0.8, 0.8]);
+                    self.renderer.push_shadow_box([r.pos[0], r.pos[1] + 0.6, r.pos[2]], [0.85, 0.75, 0.85]);
                 }
             }
             for b in &self.world.buildings {
-                self.renderer.push_shadow_box(b.pos, [1.1, if b.is_deer_blind { 2.8 } else { 0.9 }, 1.1]);
+                if b.is_campfire {
+                    continue; // Campfires emit warm light, they don't cast cube shadows!
+                }
+                self.renderer.push_shadow_box(b.pos, [1.15, if b.is_deer_blind { 2.8 } else { 0.9 }, 1.15]);
             }
             for e in &self.world.entities {
-                self.renderer.push_shadow_box([e.pos[0], e.pos[1] + 0.5, e.pos[2]], [0.55, 0.55, 0.55]);
+                self.renderer.push_shadow_box([e.pos[0], e.pos[1] + 0.6, e.pos[2]], [0.6, 0.6, 0.6]);
             }
             self.renderer.flush_shadow_batch();
         }
@@ -826,186 +808,94 @@ impl Engine {
             self.world.lightning_flash,
         );
 
-        // Ocean plane (water mode 1 = foam/caustics, Overdrive auto-upgrades to 2 = Fresnel reflections)
-        self.renderer.push_box([0.0, -0.6, 0.0], [180.0, 0.2, 180.0], [0.12, 0.48, 0.76], 1);
+        // Subdivided reflective PBR ocean
+        models::draw_ocean(&mut self.renderer, 0.0);
         self.renderer.flush_batch(1, 0);
 
-        // Terrain grid
-        let step = if self.renderer.preset.dense_foliage() { 3 } else { 4 };
-        let half = (step as f32) * 0.52;
-        for gx in (-48..=48).step_by(step) {
-            for gz in (-48..=48).step_by(step) {
-                let fx = gx as f32;
-                let fz = gz as f32;
-                if !self.renderer.in_range([fx, 0.0, fz]) {
-                    continue;
-                }
-                let h = self.world.terrain_height(fx, fz);
-                let col = if h < 1.1 {
-                    [0.92, 0.85, 0.62]
-                } else if h < 4.5 {
-                    [0.24, 0.62, 0.26]
-                } else {
-                    [0.46, 0.45, 0.48]
-                };
-                self.renderer.push_box([fx, h - 1.5, fz], [half, 1.5, half], col, 0);
-            }
-        }
+        // Smooth continuous biome-blended island terrain mesh
+        let t_step = self.renderer.preset.terrain_step();
+        models::draw_terrain(&mut self.renderer, &self.world, t_step);
 
-        // Resources
+        // Organic Nature & Ancient Shrines
         let dense = self.renderer.preset.dense_foliage();
         for r in &self.world.resources {
             if !self.renderer.in_range(r.pos) {
                 continue;
             }
-            match r.kind {
-                ResourceKind::Tree => {
-                    self.renderer.push_box([r.pos[0], r.pos[1] + 1.5, r.pos[2]], [0.35, 1.5, 0.35], [0.46, 0.28, 0.14], 2);
-                    self.renderer.push_box([r.pos[0], r.pos[1] + 3.2, r.pos[2]], [1.35, 0.65, 1.35], [0.18, 0.62, 0.22], 3);
-                    if dense {
-                        self.renderer.push_oriented_box([r.pos[0] + 0.5, r.pos[1] + 3.7, r.pos[2]], [0.95, 0.35, 0.95], 0.78, 0.0, 0.0, [0.22, 0.68, 0.24], 3);
-                    }
-                    self.renderer.push_blob_shadow(r.pos[0], r.pos[1], r.pos[2], 1.2);
-                }
-                ResourceKind::Rock | ResourceKind::IronNode | ResourceKind::CopperNode | ResourceKind::ScrapPile => {
-                    let (c, tile) = match r.kind {
-                        ResourceKind::IronNode => ([0.62, 0.46, 0.40], 4),
-                        ResourceKind::CopperNode => ([0.82, 0.50, 0.24], 4),
-                        ResourceKind::ScrapPile => ([0.48, 0.56, 0.62], 8),
-                        _ => ([0.52, 0.52, 0.56], 4),
-                    };
-                    self.renderer.push_box([r.pos[0], r.pos[1] + 0.5, r.pos[2]], [0.8, 0.6, 0.8], c, tile);
-                }
-                ResourceKind::BerryBush => {
-                    self.renderer.push_box([r.pos[0], r.pos[1] + 0.4, r.pos[2]], [0.65, 0.45, 0.65], [0.24, 0.58, 0.24], 5);
-                }
-                ResourceKind::Shrine => {
-                    let glow = if r.activated { [0.92, 0.42, 1.0] } else { [0.58, 0.26, 0.86] };
-                    self.renderer.push_box(r.pos, [1.2, 2.2, 1.2], glow, 6);
-                }
-            }
+            models::draw_resource_node(&mut self.renderer, r, time_sec, dense);
         }
 
-        // Buildings
+        // Studio Buildings (Campfires, Deer Blinds, Turrets, Radar, Bunkers)
         for b in &self.world.buildings {
             if !self.renderer.in_range(b.pos) {
                 continue;
             }
-            if b.is_deer_blind {
-                // Elevated sniper/hunting tower!
-                self.renderer.push_box([b.pos[0] - 0.9, b.pos[1] + 1.5, b.pos[2] - 0.9], [0.16, 1.6, 0.16], [0.45, 0.30, 0.16], 2);
-                self.renderer.push_box([b.pos[0] + 0.9, b.pos[1] + 1.5, b.pos[2] - 0.9], [0.16, 1.6, 0.16], [0.45, 0.30, 0.16], 2);
-                self.renderer.push_box([b.pos[0] - 0.9, b.pos[1] + 1.5, b.pos[2] + 0.9], [0.16, 1.6, 0.16], [0.45, 0.30, 0.16], 2);
-                self.renderer.push_box([b.pos[0] + 0.9, b.pos[1] + 1.5, b.pos[2] + 0.9], [0.16, 1.6, 0.16], [0.45, 0.30, 0.16], 2);
-                self.renderer.push_box([b.pos[0], b.pos[1] + 3.1, b.pos[2]], [1.3, 0.2, 1.3], [0.58, 0.42, 0.22], 7);
-                self.renderer.push_box([b.pos[0], b.pos[1] + 3.7, b.pos[2] - 1.1], [1.3, 0.55, 0.15], [0.46, 0.34, 0.18], 7);
-            } else if b.is_turret {
-                self.renderer.push_box([b.pos[0], b.pos[1] + 0.5, b.pos[2]], [0.6, 0.5, 0.6], [0.35, 0.40, 0.46], 11);
-                self.renderer.push_oriented_box([b.pos[0], b.pos[1] + 1.2, b.pos[2]], [0.35, 0.3, 0.75], time_sec * 1.4, 0.0, 0.0, [0.22, 0.85, 0.96], 8);
-            } else if b.is_radar {
-                self.renderer.push_box([b.pos[0], b.pos[1] + 1.6, b.pos[2]], [0.35, 1.6, 0.35], [0.55, 0.60, 0.65], 8);
-                self.renderer.push_oriented_box([b.pos[0], b.pos[1] + 3.3, b.pos[2]], [1.4, 0.5, 0.15], time_sec * 2.2, 0.2, 0.0, [0.85, 0.92, 0.96], 8);
-            } else if b.is_campfire {
-                self.renderer.push_box([b.pos[0], b.pos[1] + 0.1, b.pos[2]], [0.7, 0.18, 0.7], [0.38, 0.24, 0.14], 2);
-                let flicker = 0.42 + (time_sec * 14.0).sin().abs() * 0.25;
-                self.renderer.push_box([b.pos[0], b.pos[1] + 0.45, b.pos[2]], [0.32, flicker, 0.32], [1.0, 0.56, 0.12], 10);
-            } else {
-                let tile = if b.item_key.contains("bunker") { 11 } else if b.item_key.contains("metal") { 8 } else { 7 };
-                let col = if b.item_key.contains("bunker") { [0.62, 0.64, 0.60] } else { [0.72, 0.58, 0.36] };
-                self.renderer.push_oriented_box(b.pos, [1.0, 0.8, 1.0], b.yaw, 0.0, 0.0, col, tile);
-            }
+            models::draw_building(&mut self.renderer, b, time_sec);
         }
 
-        // Live 3D Castaways idling around campfire in Lobby mode
+        // Live 3D Articulated Castaways around campfire in Lobby mode
         if self.mode == GameMode::Lobby {
-            let castaways: [([f32; 3], [f32; 3], f32); 3] = [
-                ([0.1, 1.4, 13.8], [0.95, 0.35, 0.28], 0.4),
-                ([4.1, 1.4, 14.0], [0.22, 0.68, 0.95], -0.7),
-                ([2.4, 1.4, 17.6], [0.98, 0.82, 0.22], 3.1),
+            let castaways: [([f32; 3], [f32; 3], f32, u8); 3] = [
+                ([0.0, self.world.terrain_height(0.0, 13.6), 13.6], [0.92, 0.28, 0.24], 0.55, 2),
+                ([4.1, self.world.terrain_height(4.1, 13.9), 13.9], [0.18, 0.62, 0.94], -0.75, 1),
+                ([2.4, self.world.terrain_height(2.4, 17.5), 17.5], [0.96, 0.78, 0.18], 3.05, 3),
             ];
-            for (i, (pos, col, yaw)) in castaways.iter().enumerate() {
-                let bob = (time_sec * 3.0 + i as f32 * 2.1).sin().abs() * 0.16;
-                self.renderer.push_oriented_box([pos[0], pos[1] + bob, pos[2]], [0.38, 0.62, 0.25], *yaw, 0.0, 0.0, *col, 9);
-                self.renderer.push_oriented_box([pos[0], pos[1] + 0.88 + bob, pos[2]], [0.3, 0.3, 0.3], *yaw, 0.0, 0.0, [0.95, 0.78, 0.62], 15);
+            for (pos, col, yaw, em) in castaways {
+                models::draw_humanoid(&mut self.renderer, pos, yaw, col, em, time_sec);
             }
         }
 
         // Remote co-op peer players
-        for (i, (_name, peer)) in self.peers.iter().enumerate() {
-            let bob = if peer.emote > 0 { (time_sec * 10.0 + i as f32).sin().abs() * 0.35 } else { 0.0 };
-            let spin = if peer.emote == 5 { time_sec * 8.0 } else { 0.0 };
-            self.renderer.push_oriented_box([peer.pos[0], peer.pos[1] - 0.3 + bob, peer.pos[2]], [0.38, 0.62, 0.25], peer.yaw, spin, 0.0, [0.22, 0.92, 0.65], 9);
-            self.renderer.push_oriented_box([peer.pos[0], peer.pos[1] + 0.58 + bob, peer.pos[2]], [0.3, 0.3, 0.3], peer.yaw, spin, 0.0, [0.95, 0.8, 0.65], 15);
+        for (_name, peer) in &self.peers {
+            models::draw_humanoid(
+                &mut self.renderer,
+                [peer.pos[0], peer.pos[1] - 1.65, peer.pos[2]],
+                peer.yaw,
+                [0.18, 0.86, 0.62],
+                peer.emote,
+                time_sec,
+            );
         }
 
-        // Canoes
+        // Islander Canoes
         for c in &self.world.canoes {
-            let yaw = (c.target_x - c.pos[0]).atan2(c.target_z - c.pos[2]);
-            self.renderer.push_oriented_box(c.pos, [0.65, 0.28, 2.1], yaw, 0.0, 0.0, [0.48, 0.30, 0.16], 13);
+            models::draw_canoe(&mut self.renderer, c);
         }
 
-        // Vehicles (with banking roll & jet wings!)
+        // Detailed Vehicles (Fighter Jet, Banana Jet, Helicopter, Boats)
         for v in &self.world.vehicles {
-            let (col, tile) = match v.kind {
-                VehicleKind::FighterJet => ([0.82, 0.86, 0.94], 8),
-                VehicleKind::BananaJet => ([0.98, 0.86, 0.16], 8),
-                VehicleKind::Helicopter => ([0.32, 0.42, 0.48], 8),
-                _ => ([0.62, 0.42, 0.22], 7),
-            };
-            self.renderer.push_oriented_box(v.pos, [0.9, 0.45, 2.2], v.yaw, v.pitch, v.roll, col, tile);
-            if matches!(v.kind, VehicleKind::FighterJet | VehicleKind::BananaJet) {
-                // Wings + tail fin
-                self.renderer.push_oriented_box(v.pos, [3.2, 0.12, 0.85], v.yaw, v.pitch, v.roll, col, 8);
-                self.renderer.push_oriented_box([v.pos[0], v.pos[1] + 0.65, v.pos[2]], [0.12, 0.55, 0.6], v.yaw, v.pitch, v.roll, [0.92, 0.28, 0.18], 8);
-            } else if v.kind == VehicleKind::Helicopter {
-                self.renderer.push_oriented_box([v.pos[0], v.pos[1] + 1.0, v.pos[2]], [2.8, 0.08, 0.2], time_sec * 16.0, 0.0, 0.0, [0.18, 0.20, 0.24], 8);
-            }
+            models::draw_vehicle(&mut self.renderer, v, time_sec);
         }
 
-        // Entities (Wildlife + Islanders)
+        // Articulated Animated Wildlife & Islanders
         for e in &self.world.entities {
             if !self.renderer.in_range(e.pos) {
                 continue;
             }
-            let (col, half) = match e.kind {
-                EntityKind::Boar => ([0.42, 0.26, 0.18], [0.48, 0.42, 0.68]),
-                EntityKind::Crab => ([0.92, 0.22, 0.16], [0.42, 0.25, 0.36]),
-                EntityKind::Seagull => ([0.95, 0.96, 0.98], [0.45, 0.18, 0.32]),
-                EntityKind::Shark => ([0.36, 0.44, 0.54], [0.55, 0.42, 1.35]),
-                EntityKind::Fish => ([0.28, 0.78, 0.95], [0.22, 0.18, 0.38]),
-                EntityKind::Deer => ([0.68, 0.50, 0.32], [0.42, 0.78, 0.72]),
-                EntityKind::Wolf => ([0.48, 0.48, 0.52], [0.38, 0.48, 0.68]),
-                EntityKind::Bear => ([0.32, 0.20, 0.12], [0.75, if e.funny_state == 2 { 1.35 } else { 0.85 }, 0.85]),
-                EntityKind::IslanderWarrior => ([0.82, 0.20, 0.62], [0.42, 0.85, 0.32]),
-                EntityKind::IslanderArcher => ([0.92, 0.48, 0.16], [0.40, 0.82, 0.30]),
-                EntityKind::IslanderBlowgunner => ([0.22, 0.78, 0.36], [0.38, 0.80, 0.28]),
-            };
-            self.renderer.push_box([e.pos[0], e.pos[1] + half[1], e.pos[2]], half, col, 9);
-            if e.pos[1] > -0.1 {
-                self.renderer.push_blob_shadow(e.pos[0], e.pos[1], e.pos[2], half[0] * 1.1);
-            }
+            models::draw_entity(&mut self.renderer, e, time_sec);
         }
 
-        // Fishing bobber
+        // Fishing bobber (glossy red/white float)
         if let Some(b) = self.world.fishing_bobber {
             let dip = if self.world.fishing_state == FishingState::Biting {
                 -0.25 + (time_sec * 18.0).sin() * 0.18
             } else {
                 (time_sec * 3.0).sin() * 0.06
             };
-            self.renderer.push_box([b[0], b[1] + dip, b[2]], [0.18, 0.22, 0.18], [0.98, 0.22, 0.22], 15);
+            self.renderer.push_ellipsoid([b[0], b[1] + dip, b[2]], [0.16, 0.20, 0.16], 0.0, 0.0, 0.0, 6, 4, [0.98, 0.20, 0.20], 15, 7.0, 1.0, 0.8);
+            self.renderer.push_ellipsoid([b[0], b[1] + dip - 0.10, b[2]], [0.15, 0.10, 0.15], 0.0, 0.0, 0.0, 6, 4, [0.98, 0.98, 0.98], 15, 3.0, 1.0, 0.2);
         }
 
-        // Projectiles & Missiles
+        // Glowing HDR Projectiles & Missiles
         for p in &self.world.projectiles {
-            self.renderer.push_box(p.pos, [0.22, 0.22, 0.42], p.col, 10);
+            self.renderer.push_ellipsoid(p.pos, [0.18, 0.18, 0.38], 0.0, 0.0, 0.0, 6, 4, p.col, 10, 7.0, 1.0, 2.4);
         }
 
         self.renderer.flush_batch(0, 0);
 
-        // Unlit particles
+        // Unlit glowing particles (small crisp embers/splashes)
         for (pos, _vel, col, _life) in &self.world.particles {
-            self.renderer.push_box(*pos, [0.16, 0.16, 0.16], *col, 15);
+            self.renderer.push_box_mat(*pos, [0.06, 0.06, 0.06], *col, 15, 7.0, 1.0, 1.4);
         }
         self.renderer.flush_batch(0, 1);
 
@@ -1110,6 +1000,18 @@ pub fn api_set_graphics(preset: &str, jitter: bool) {
             let cw = eng.canvas_w;
             let ch = eng.canvas_h;
             eng.renderer.resize(cw, ch);
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn api_set_pipeline_flags(bloom: bool, shadows: bool, fog: bool) {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            let mut eng = rc.borrow_mut();
+            eng.renderer.bloom_enabled = bloom;
+            eng.renderer.shadows_enabled = shadows;
+            eng.renderer.fog_enabled = fog;
         }
     });
 }
