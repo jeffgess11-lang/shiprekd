@@ -172,7 +172,7 @@ impl Renderer {
         }"#;
 
         let scene_fs = r#"#version 300 es
-        precision mediump float;
+        precision highp float;
         in vec3 v_col;
         in vec2 v_uv;
         in float v_depth;
