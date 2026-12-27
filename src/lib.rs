@@ -274,7 +274,7 @@ impl Engine {
     }
 
     fn update_player(&mut self, dt: f32) {
-        self.world.player_yaw -= self.input.look_dx * 0.0035;
+        self.world.player_yaw += self.input.look_dx * 0.0035;
         self.world.player_pitch =
             (self.world.player_pitch - self.input.look_dy * 0.0035).clamp(-1.3, 1.3);
         self.input.look_dx = 0.0;
@@ -282,15 +282,23 @@ impl Engine {
 
         let mut mx = self.input.move_x;
         let mut mz = self.input.move_y;
-        if self.input.keys[87] { mz -= 1.0; } // W
-        if self.input.keys[83] { mz += 1.0; } // S
-        if self.input.keys[65] { mx -= 1.0; } // A
-        if self.input.keys[68] { mx += 1.0; } // D
+        if self.input.keys[87] { mz -= 1.0; } // W (forward)
+        if self.input.keys[83] { mz += 1.0; } // S (back)
+        if self.input.keys[65] { mx -= 1.0; } // A (left)
+        if self.input.keys[68] { mx += 1.0; } // D (right)
 
-        let sin_y = self.world.player_yaw.sin();
-        let cos_y = self.world.player_yaw.cos();
-        let wx = mx * cos_y + mz * sin_y;
-        let wz = -mx * sin_y + mz * cos_y;
+        let mut fwd_in = -mz;
+        let mut right_in = mx;
+        let mag = (fwd_in * fwd_in + right_in * right_in).sqrt();
+        if mag > 1.0 {
+            fwd_in /= mag;
+            right_in /= mag;
+        }
+
+        // Camera forward = (sin_y, -cos_y), camera right = (cos_y, sin_y)
+        let (sin_y, cos_y) = self.world.player_yaw.sin_cos();
+        let wx = sin_y * fwd_in + cos_y * right_in;
+        let wz = -cos_y * fwd_in + sin_y * right_in;
 
         if let Some(vid) = self.world.active_vehicle {
             let max_p = self.renderer.preset.max_particles();
