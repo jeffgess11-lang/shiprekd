@@ -221,9 +221,9 @@ impl WorldState {
             cutscene_seen: false,
             islander_alert: 0.0,
             weather: Weather::Clear,
-            player_pos: [0.0, 2.2, 18.0],
+            player_pos: [0.0, 3.2, 178.0],
             player_yaw: 0.0,
-            player_pitch: -0.08,
+            player_pitch: -0.06,
             player_hp: 100.0,
             player_hunger: 100.0,
             inventory: HashMap::new(),
@@ -259,13 +259,183 @@ impl WorldState {
     }
 
     pub fn base_terrain_height(seed: u32, x: f32, z: f32) -> f32 {
-        let d = (x * x + z * z).sqrt();
-        let island_mask = (1.0 - (d / 60.0)).clamp(-0.65, 1.0);
         let s = (seed as f32) * 0.013;
-        let hill = ((x * 0.08 + s).sin() * (z * 0.08 - s).cos()) * 4.5
-            + ((x * 0.21).cos() * (z * 0.19).sin()) * 1.3;
-        let h = island_mask * 6.8 + hill * island_mask.max(0.0);
-        h.max(-2.6)
+        let ang = z.atan2(x);
+        // 10x huge organic coastline radius (~220..340u) with natural bays & peninsulas
+        let coast_r = 255.0
+            + (ang * 3.0 + s).sin() * 42.0
+            + (ang * 5.0 - s * 0.7).cos() * 24.0
+            + (ang * 2.0 + 0.9).sin() * 28.0;
+        let d = (x * x + z * z).sqrt();
+        let island_mask = (1.0 - (d / coast_r)).clamp(-0.65, 1.0);
+
+        // Rolling emerald hills + layered jungle ridges
+        let macro_hills = ((x * 0.016 + s).sin() * (z * 0.016 - s).cos()) * 11.5
+            + ((x * 0.038 - s).cos() * (z * 0.035 + s).sin()) * 5.2
+            + ((x * 0.085).sin() * (z * 0.075).cos()) * 1.6;
+
+        let mut h = island_mask * 12.5 + macro_hills * island_mask.max(0.0);
+
+        // 1. Towering Northern Volcanic Peak & Sunken Caldera around (0, -135)
+        let vx = x - 0.0;
+        let vz = z + 135.0;
+        let vd = (vx * vx + vz * vz).sqrt();
+        if vd < 105.0 {
+            let t = 1.0 - vd / 105.0;
+            let cone = t * t * 44.0;
+            let caldera = if vd < 22.0 { (1.0 - vd / 22.0) * 14.0 } else { 0.0 };
+            h += cone - caldera;
+        }
+
+        // 2. Western Terraced Jungle Plateaus around (-125, 25)
+        let px = x + 125.0;
+        let pz = z - 25.0;
+        let pd = (px * px + pz * pz).sqrt();
+        if pd < 85.0 {
+            let t = (1.0 - pd / 85.0).clamp(0.0, 1.0);
+            let stepped = (t * 4.0).floor() * 3.8 + (t * 4.0).fract().powf(3.0) * 3.8;
+            h += stepped;
+        }
+
+        // 3. Eastern Red Canyon Gorge carved around x ~ 105
+        let cx = (x - 105.0 - (z * 0.025).sin() * 26.0).abs();
+        if cx < 26.0 && z > -110.0 && z < 110.0 && island_mask > 0.15 {
+            let cut = (1.0 - cx / 26.0).powf(1.6) * 13.5;
+            h -= cut;
+        }
+
+        // 4. Offshore Twin Atolls & Sea Stacks
+        for (ax, az, ar, ah) in [(265.0f32, 165.0f32, 42.0f32, 8.5f32), (-255.0, -135.0, 48.0, 12.0)] {
+            let ad = ((x - ax).powi(2) + (z - az).powi(2)).sqrt();
+            if ad < ar {
+                let t = 1.0 - ad / ar;
+                h = h.max(-2.6 + t * t * (ah + 2.6));
+            }
+        }
+
+        // Smooth gentle oasis crescent beach near starter area (0, 165..200)
+        let ox = x;
+        let oz = z - 175.0;
+        let od = (ox * ox + oz * oz).sqrt();
+        if od < 42.0 {
+            let blend = (1.0 - od / 42.0).clamp(0.0, 1.0);
+            let target = ((196.0 - z) * 0.12).clamp(-1.8, 3.6);
+            h = h * (1.0 - blend * 0.72) + target * (blend * 0.72);
+        }
+
+        h.max(-3.2)
+    }
+
+    pub fn building_bounds(b: &PlacedBuilding) -> (f32, f32, f32, f32, bool) {
+        // Returns (half_x, half_z, top_y, height, is_walkable_deck)
+        if b.item_key.contains("pier") || b.item_key.contains("dock") {
+            (1.65, 2.85, b.pos[1] + 0.58, 0.75, true)
+        } else if b.item_key.contains("foundation")
+            || b.item_key.contains("helipad")
+            || b.item_key.contains("runway")
+            || b.item_key.contains("roof")
+        {
+            (1.55, 1.55, b.pos[1] + 0.65, 0.85, true)
+        } else if b.is_deer_blind {
+            (1.48, 1.48, b.pos[1] + 3.30, 3.4, true)
+        } else if b.is_campfire {
+            (0.85, 0.85, b.pos[1] + 0.45, 0.5, false)
+        } else if b.is_turret {
+            (0.95, 0.95, b.pos[1] + 1.55, 1.6, false)
+        } else if b.is_radar {
+            (0.85, 0.85, b.pos[1] + 3.6, 3.6, false)
+        } else {
+            // Walls, huts, bunkers, fences, crates
+            (1.15, 1.15, b.pos[1] + 1.65, 1.7, true)
+        }
+    }
+
+    pub fn resolve_player_collisions(&self, pos: &mut [f32; 3], prev_y: f32) -> f32 {
+        let pr = 0.55; // player capsule radius
+        let eye_h = 1.72;
+        let feet_y = pos[1] - eye_h;
+        let prev_feet_y = prev_y - eye_h;
+        let mut ground = self.terrain_height(pos[0], pos[2]) + eye_h;
+
+        // 1. Buildings: solid AABB push-out + walkable tops (piers, docks, foundations, deer blinds!)
+        for b in &self.buildings {
+            if b.is_campfire {
+                continue;
+            }
+            let (hx, hz, top_y, _h, walkable) = Self::building_bounds(b);
+            // Transform player into building's local rotated XZ space
+            let dx = pos[0] - b.pos[0];
+            let dz = pos[2] - b.pos[2];
+            let (sy, cy) = (-b.yaw).sin_cos();
+            let lx = dx * cy + dz * sy;
+            let lz = -dx * sy + dz * cy;
+
+            // Deer Blind front ladder climb assist
+            if b.is_deer_blind && lx.abs() < 0.85 && lz > hz - 0.3 && lz < hz + 0.95 {
+                let climb_target = (b.pos[1] + 3.32) + eye_h;
+                if climb_target > ground {
+                    ground = (pos[1] + 0.25).min(climb_target);
+                }
+                continue;
+            }
+
+            let ex = hx + pr;
+            let ez = hz + pr;
+            if lx.abs() < ex && lz.abs() < ez {
+                let step_allow = if walkable { 1.15 } else { 0.45 };
+                if prev_feet_y >= top_y - step_allow || feet_y >= top_y - step_allow {
+                    // Stand smoothly ON TOP of pier / dock / foundation / deer blind / wall!
+                    let deck_eye = top_y + eye_h;
+                    if deck_eye > ground {
+                        ground = deck_eye;
+                    }
+                } else {
+                    // Solid horizontal wall push-out!
+                    let pen_x = ex - lx.abs();
+                    let pen_z = ez - lz.abs();
+                    let (push_lx, push_lz) = if pen_x < pen_z {
+                        (if lx >= 0.0 { pen_x } else { -pen_x }, 0.0)
+                    } else {
+                        (0.0, if lz >= 0.0 { pen_z } else { -pen_z })
+                    };
+                    // Rotate push vector back to world XZ
+                    let (wy_s, wy_c) = b.yaw.sin_cos();
+                    pos[0] += push_lx * wy_c + push_lz * wy_s;
+                    pos[2] += -push_lx * wy_s + push_lz * wy_c;
+                }
+            }
+        }
+
+        // 2. Resource Nodes: solid cylinder push-out (trees, rocks, ore, shrines)
+        for r in &self.resources {
+            let rad = match r.kind {
+                ResourceKind::Tree => 0.42,
+                ResourceKind::Rock | ResourceKind::IronNode | ResourceKind::CopperNode => 0.92,
+                ResourceKind::Shrine => 1.65,
+                ResourceKind::ScrapPile => 0.72,
+                ResourceKind::BerryBush => 0.0, // Walkable bushes
+            };
+            if rad <= 0.0 {
+                continue;
+            }
+            let dx = pos[0] - r.pos[0];
+            let dz = pos[2] - r.pos[2];
+            let min_d = rad + pr;
+            let d2 = dx * dx + dz * dz;
+            if d2 < min_d * min_d && d2 > 0.0001 {
+                let d = d2.sqrt();
+                let push = min_d - d;
+                pos[0] += (dx / d) * push;
+                pos[2] += (dz / d) * push;
+            }
+        }
+
+        // 3. Water buoyancy (swim at surface if not standing on pier/dock/terrain)
+        let swim_eye = 0.85;
+        if ground < swim_eye {
+            ground = swim_eye;
+        }
+        ground
     }
 
     pub fn terrain_height(&self, x: f32, z: f32) -> f32 {
@@ -323,11 +493,11 @@ impl WorldState {
     fn populate_island(&mut self) {
         let mut s = self.seed.max(1);
 
-        // Starter campfire on the beach
+        // Starter Oasis Camp on the southern golden beach (z ~ 160..198)
         self.buildings.push(PlacedBuilding {
             id: 1,
             item_key: "build_thatch_campfire".into(),
-            pos: [2.0, Self::base_terrain_height(self.seed, 2.0, 15.0) + 0.3, 15.0],
+            pos: [2.0, Self::base_terrain_height(self.seed, 2.0, 172.0) + 0.12, 172.0],
             yaw: 0.0,
             hp: 150.0,
             is_deer_blind: false,
@@ -336,27 +506,106 @@ impl WorldState {
             is_campfire: true,
             turret_cd: 0.0,
         });
+        // Starter Thatch Hut
+        self.buildings.push(PlacedBuilding {
+            id: 2,
+            item_key: "build_thatch_foundation".into(),
+            pos: [-9.0, Self::base_terrain_height(self.seed, -9.0, 166.0) + 0.1, 166.0],
+            yaw: 0.25,
+            hp: 180.0,
+            is_deer_blind: false,
+            is_turret: false,
+            is_radar: false,
+            is_campfire: false,
+            turret_cd: 0.0,
+        });
+        // Starter Elevated Deer Blind overlooking the oasis
+        self.buildings.push(PlacedBuilding {
+            id: 3,
+            item_key: "build_wood_deer_blind".into(),
+            pos: [-2.0, Self::base_terrain_height(self.seed, -2.0, 158.0) + 0.05, 158.0],
+            yaw: 0.0,
+            hp: 240.0,
+            is_deer_blind: true,
+            is_turret: false,
+            is_radar: false,
+            is_campfire: false,
+            turret_cd: 0.0,
+        });
+        // Starter Walkable Wooden Pier jutting out over the turquoise ocean!
+        self.buildings.push(PlacedBuilding {
+            id: 4,
+            item_key: "build_wood_pier".into(),
+            pos: [12.0, -0.05, 196.0],
+            yaw: 0.0,
+            hp: 200.0,
+            is_deer_blind: false,
+            is_turret: false,
+            is_radar: false,
+            is_campfire: false,
+            turret_cd: 0.0,
+        });
+        self.buildings.push(PlacedBuilding {
+            id: 5,
+            item_key: "build_wood_pier".into(),
+            pos: [12.0, -0.05, 201.6],
+            yaw: 0.0,
+            hp: 200.0,
+            is_deer_blind: false,
+            is_turret: false,
+            is_radar: false,
+            is_campfire: false,
+            turret_cd: 0.0,
+        });
 
-        // 3 Secret Islander Shrines
-        let shrine_locs = [[0.0, -8.0], [-24.0, -14.0], [26.0, -10.0]];
+        // 5 Ancient Islander Shrines across the giant island biomes
+        let shrine_locs = [
+            [0.0, -135.0],    // Volcano caldera rim
+            [-125.0, 25.0],   // Western jungle plateau
+            [115.0, 10.0],    // Eastern red canyon
+            [-45.0, 130.0],   // Oasis overlook
+            [265.0, 165.0],   // Offshore Eastern Atoll
+        ];
         for (idx, [sx, sz]) in shrine_locs.iter().enumerate() {
             self.resources.push(ResourceNode {
                 id: (idx + 1) as u32,
                 kind: ResourceKind::Shrine,
-                pos: [*sx, Self::base_terrain_height(self.seed, *sx, *sz) + 1.2, *sz],
+                pos: [*sx, Self::base_terrain_height(self.seed, *sx, *sz) + 1.0, *sz],
                 hp: 999.0,
                 activated: false,
             });
         }
 
         let mut rid = 10u32;
-        for _ in 0..92 {
+        // Dense scenic palm trees & berries around the starter oasis
+        for _ in 0..38 {
+            let x = (Self::rng(&mut s) - 0.5) * 90.0;
+            let z = 128.0 + Self::rng(&mut s) * 62.0;
+            if (x - 2.0).abs() < 7.0 && (z - 172.0).abs() < 7.0 {
+                continue;
+            }
+            let y = Self::base_terrain_height(self.seed, x, z);
+            if y < 0.4 { continue; }
+            let r = Self::rng(&mut s);
+            let kind = if r < 0.62 {
+                ResourceKind::Tree
+            } else if r < 0.82 {
+                ResourceKind::BerryBush
+            } else {
+                ResourceKind::Rock
+            };
+            self.resources.push(ResourceNode { id: rid, kind, pos: [x, y, z], hp: 45.0, activated: false });
+            rid += 1;
+        }
+
+        // 320+ resources spread across the entire 10x island
+        for _ in 0..340 {
             let angle = Self::rng(&mut s) * std::f32::consts::TAU;
-            let dist = 7.0 + Self::rng(&mut s) * 44.0;
+            let dist = 16.0 + Self::rng(&mut s) * 265.0;
             let x = angle.cos() * dist;
             let z = angle.sin() * dist;
             let y = Self::base_terrain_height(self.seed, x, z);
-            if y < 0.45 {
+            if y < 0.45 || y > 34.0 {
                 continue;
             }
             let r = Self::rng(&mut s);
@@ -383,7 +632,7 @@ impl WorldState {
             rid += 1;
         }
 
-        // Wildlife (including coastal Fish)
+        // 72 Wildlife entities across the huge island + starter oasis
         let kinds = [
             EntityKind::Boar,
             EntityKind::Crab,
@@ -394,19 +643,30 @@ impl WorldState {
             EntityKind::Shark,
             EntityKind::Fish,
         ];
-        for i in 0..34 {
+        for i in 0..72 {
             let kind = kinds[i % kinds.len()];
-            let angle = Self::rng(&mut s) * std::f32::consts::TAU;
-            let dist = match kind {
-                EntityKind::Shark => 58.0 + Self::rng(&mut s) * 14.0,
-                EntityKind::Fish => 45.0 + Self::rng(&mut s) * 9.0,
-                EntityKind::Crab => 36.0 + Self::rng(&mut s) * 10.0,
-                _ => 6.0 + Self::rng(&mut s) * 34.0,
+            let (x, z) = if i < 16 {
+                // Keep lively wildlife near starter oasis!
+                let ox = (Self::rng(&mut s) - 0.5) * 65.0;
+                let oz = match kind {
+                    EntityKind::Shark => 218.0 + Self::rng(&mut s) * 18.0,
+                    EntityKind::Fish => 198.0 + Self::rng(&mut s) * 14.0,
+                    EntityKind::Crab => 182.0 + Self::rng(&mut s) * 12.0,
+                    _ => 136.0 + Self::rng(&mut s) * 44.0,
+                };
+                (ox, oz)
+            } else {
+                let angle = Self::rng(&mut s) * std::f32::consts::TAU;
+                let dist = match kind {
+                    EntityKind::Shark => 270.0 + Self::rng(&mut s) * 40.0,
+                    EntityKind::Fish => 245.0 + Self::rng(&mut s) * 20.0,
+                    EntityKind::Crab => 210.0 + Self::rng(&mut s) * 30.0,
+                    _ => 20.0 + Self::rng(&mut s) * 210.0,
+                };
+                (angle.cos() * dist, angle.sin() * dist)
             };
-            let x = angle.cos() * dist;
-            let z = angle.sin() * dist;
             let y = match kind {
-                EntityKind::Seagull => 8.5 + Self::rng(&mut s) * 4.5,
+                EntityKind::Seagull => 9.5 + Self::rng(&mut s) * 6.5,
                 EntityKind::Shark => -0.35,
                 EntityKind::Fish => -0.55,
                 _ => Self::base_terrain_height(self.seed, x, z).max(0.2),
@@ -1068,11 +1328,11 @@ impl WorldState {
     }
 
     pub fn spawn_canoe_raid(&mut self) {
-        let ang = self.rng_next() * std::f32::consts::TAU;
-        let sx = ang.cos() * 72.0;
-        let sz = ang.sin() * 72.0;
-        let tx = ang.cos() * 44.0;
-        let tz = ang.sin() * 44.0;
+        let off_x = (self.rng_next() - 0.5) * 90.0;
+        let sx = off_x;
+        let sz = 250.0;
+        let tx = off_x * 0.6;
+        let tz = 194.0;
         let id = (self.canoes.len() as u32) + 1;
         self.canoes.push(Canoe {
             id,

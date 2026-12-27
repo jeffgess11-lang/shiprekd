@@ -330,36 +330,35 @@ impl Renderer {
                 roughness = 0.3;
             }
 
-            // Stage 1: Procedural noise breakup + sRGB->Linear albedo conversion (prevents double-gamma washout!)
-            float micro = fbm(v_world_pos * 1.45);
-            vec3 rawAlbedo = v_col * tex.rgb * mix(0.84, 1.14, micro);
+            // Stage 1: Crisp quantized pixel-art micro-noise breakup + sRGB->Linear albedo
+            float micro = fbm(floor(v_world_pos * 5.0) * 0.25);
+            vec3 rawAlbedo = v_col * tex.rgb * mix(0.86, 1.14, micro);
             vec3 albedo = pow(max(rawAlbedo, vec3(0.001)), vec3(2.2));
-            roughness = clamp(roughness + (micro - 0.5) * 0.16, 0.05, 0.98);
+            roughness = clamp(roughness + (micro - 0.5) * 0.14, 0.06, 0.98);
 
             if (u_water_mode > 0.5 || (matId >= 4.5 && matId < 5.5)) {
-                // Multi-octave animated ocean surface normal
-                float w1 = sin(v_world_pos.x * 0.52 + u_time * 2.1) * cos(v_world_pos.z * 0.48 + u_time * 1.6);
-                float w2 = sin((v_world_pos.x * 0.95 - v_world_pos.z * 0.82) - u_time * 2.8);
-                float w3 = cos((v_world_pos.x * 1.7 + v_world_pos.z * 1.4) + u_time * 3.4);
-                N = normalize(vec3((w1 + w2 * 0.6) * 0.16, 1.0, (w2 - w3 * 0.5) * 0.16));
+                // Multi-octave crisp pixel-rippled ocean waves (scaled for 10x island!)
+                vec2 wp = floor(v_world_pos.xz * 2.5) * 0.4;
+                float w1 = sin(wp.x * 0.52 + u_time * 2.1) * cos(wp.y * 0.48 + u_time * 1.6);
+                float w2 = sin((wp.x * 0.95 - wp.y * 0.82) - u_time * 2.8);
+                N = normalize(vec3((w1 + w2 * 0.6) * 0.16, 1.0, (w2 - w1 * 0.5) * 0.16));
 
-                // Shallow turquoise lagoon -> deep ocean blue gradient (linear space)
+                // Vibrant turquoise lagoon near coast -> deep ocean teal-blue offshore
                 float distFromCenter = length(v_world_pos.xz);
-                float shallow = 1.0 - smoothstep(42.0, 74.0, distFromCenter);
-                vec3 deepCol = vec3(0.008, 0.045, 0.14);
-                vec3 lagoonCol = vec3(0.015, 0.24, 0.34);
+                float shallow = 1.0 - smoothstep(185.0, 295.0, distFromCenter);
+                vec3 deepCol = vec3(0.014, 0.11, 0.24);
+                vec3 lagoonCol = vec3(0.03, 0.36, 0.46);
                 albedo = mix(deepCol, lagoonCol, shallow);
 
-                // Caustics in shallows
-                float caustic = pow(max(0.0, 0.5 + 0.5 * sin(v_world_pos.x * 1.3 + u_time * 2.4) * cos(v_world_pos.z * 1.25 - u_time * 1.9)), 3.0);
-                albedo += vec3(0.06, 0.16, 0.18) * caustic * shallow;
+                // Crisp pixel sun-sparkles & caustics
+                float sparkle = step(0.86, sin(wp.x * 2.1 + u_time * 3.0) * cos(wp.y * 1.9 - u_time * 2.4));
+                albedo += vec3(0.32, 0.48, 0.52) * sparkle * 0.45;
 
-                // Animated shoreline breaking foam
-                float shoreBand = smoothstep(46.0, 55.0, distFromCenter) * (1.0 - smoothstep(55.0, 62.5, distFromCenter));
-                float foamWave = sin(distFromCenter * 1.65 - u_time * 3.2 + w1 * 2.0);
-                float foam = smoothstep(0.28, 0.62, shoreBand + foamWave * 0.28 * shoreBand);
-                albedo = mix(albedo, vec3(0.85, 0.92, 0.96), foam * 0.72);
-                roughness = mix(0.07, 0.55, foam);
+                // Crisp white breaking shoreline surf foam bands
+                float foamWave = sin(distFromCenter * 0.75 - u_time * 2.6 + w1 * 1.5);
+                float foam = step(0.45, shallow * 0.85 + foamWave * 0.32) * smoothstep(0.15, 0.55, shallow);
+                albedo = mix(albedo, vec3(0.92, 0.97, 1.0), foam * 0.62);
+                roughness = mix(0.08, 0.55, foam);
             } else {
                 // Derivative normal perturbation for tactile micro-relief on terrain/rock/wood
                 vec3 dpdx = dFdx(v_world_pos);
@@ -434,8 +433,8 @@ impl Renderer {
             // Stage 3.15: Subtle Fresnel Rim Light to pop silhouettes
             vec3 rim = linSkyHor * pow(1.0 - ndotv, 4.0) * (0.08 + 0.12 * max(dot(N, L), 0.0)) * (1.0 - roughness * 0.65);
 
-            // Warm dynamic campfire point light near the beach oasis campfire (2.0, ~1.5, 15.0)
-            vec3 firePos = vec3(2.0, 2.2, 15.0);
+            // Warm dynamic campfire point light at the southern oasis campfire (2.0, ~2.2, 172.0)
+            vec3 firePos = vec3(2.0, 2.2, 172.0);
             vec3 toFire = firePos - v_world_pos;
             float fDist2 = dot(toFire, toFire);
             float fAtten = 1.0 / (1.0 + fDist2 * 0.09);
@@ -511,12 +510,13 @@ impl Renderer {
             // Sunset/atmospheric Rayleigh band
             float band = exp(-abs(t - 0.14) * 6.5);
             col += vec3(0.26, 0.09, 0.02) * band * clamp(1.0 - abs(u_day - 0.25), 0.0, 1.0);
-            // Layered volumetric clouds
-            vec2 cp = vec2(v_uv.x * 6.5 + u_time * 0.018, v_uv.y * 4.2);
-            float cl = n2(cp) * 0.6 + n2(cp * 2.4 + 3.1) * 0.4;
-            float cloudMask = smoothstep(0.56, 0.80, cl) * smoothstep(0.18, 0.65, t) * (1.0 - smoothstep(0.82, 0.98, t));
-            vec3 cloudCol = mix(linHor * 1.25, vec3(1.0, 0.95, 0.88), clamp(u_day * 0.8 + 0.35, 0.15, 0.95));
-            col = mix(col, cloudCol, cloudMask * 0.52);
+            // Crisp pixelated puffy white clouds (matching retro-3D concept art!)
+            vec2 puv = floor(v_uv * vec2(192.0, 108.0)) / vec2(192.0, 108.0);
+            vec2 cp = vec2(puv.x * 7.2 + u_time * 0.012, puv.y * 5.0);
+            float cl = n2(cp) * 0.62 + n2(cp * 2.4 + 3.1) * 0.38;
+            float cloudMask = step(0.60, cl) * smoothstep(0.18, 0.34, t) * (1.0 - smoothstep(0.76, 0.92, t));
+            vec3 cloudCol = mix(linHor * 1.18, vec3(1.0, 0.98, 0.93), clamp(u_day * 0.8 + 0.42, 0.2, 0.98));
+            col = mix(col, cloudCol, cloudMask * 0.78);
             // Glowing Sun / Moon + Mie Halo
             float d = length((v_uv - u_sun) * vec2(1.65, 1.0));
             float disc = smoothstep(0.056, 0.038, d);
@@ -575,7 +575,7 @@ impl Renderer {
             gl_Position = vec4(a_pos, 0.0, 1.0);
         }"#;
 
-        // Stage 5: HDR Bloom Composite + ACES Filmic Tone Mapping + Subtle Vignette
+        // Stage 5: HDR Bloom Composite + Crisp Retro Pixel-Ink Edge Outline + ACES Filmic Tone Mapping
         let quad_fs = r#"#version 300 es
         precision highp float;
         in vec2 v_uv;
@@ -589,19 +589,28 @@ impl Renderer {
         }
 
         void main() {
+            vec2 px = 1.0 / vec2(textureSize(u_tex, 0));
             vec3 enc = texture(u_tex, v_uv).rgb;
-            // Reconstruct linear HDR from soft-encoded FBO
             vec3 col = enc / max(1.0 - enc * 0.35, 0.08);
+
+            // Subtle crisp retro pixel-art ink outline on sharp silhouette/albedo edges
+            vec3 cL = texture(u_tex, v_uv - vec2(px.x, 0.0)).rgb;
+            vec3 cR = texture(u_tex, v_uv + vec2(px.x, 0.0)).rgb;
+            vec3 cU = texture(u_tex, v_uv + vec2(0.0, px.y)).rgb;
+            vec3 cD = texture(u_tex, v_uv - vec2(0.0, px.y)).rgb;
+            float edge = length(cR - cL) + length(cU - cD);
+            float ink = smoothstep(0.26, 0.58, edge) * 0.44;
+            col = mix(col, vec3(0.04, 0.03, 0.025), ink);
+
             if (u_bloom_str > 0.01) {
                 vec3 bl = texture(u_bloom, v_uv).rgb;
                 col += bl * u_bloom_str;
             }
-            // ACES Filmic Tone Mapping
-            col = acesFilm(col * 1.08);
-            // Subtle warm cinematic saturation & soft edge vignette
-            float vig = 1.0 - dot(v_uv - 0.5, v_uv - 0.5) * 0.34;
+            // ACES Filmic Tone Mapping + warm vibrant tropical punch
+            col = acesFilm(col * 1.12);
+            float vig = 1.0 - dot(v_uv - 0.5, v_uv - 0.5) * 0.24;
             col *= vig;
-            out_col = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.12)), 1.0);
+            out_col = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.15)), 1.0);
         }"#;
 
         let scene_prog = link_program(&gl, scene_vs, scene_fs)?;

@@ -143,16 +143,27 @@ pub fn start() -> Result<(), JsValue> {
     world.inventory.insert(registry.id_of("fresh_coconut"), 4);
     world.inventory.insert(registry.id_of("crude_wood_axe"), 1);
 
-    // Spawn a starter Driftwood Raft near shore so players can test vehicles right away
+    // Starter Driftwood Raft at the pier + Fighter Jet parked on the far beach!
     world.vehicles.push(Vehicle {
         id: 1,
         kind: VehicleKind::Raft,
-        pos: [14.0, 0.1, 46.0],
+        pos: [18.0, 0.1, 202.0],
         vel: [0.0; 3],
         yaw: 0.2,
         pitch: 0.0,
         roll: 0.0,
         hp: 150.0,
+    });
+    let jet_y = world.terrain_height(34.0, 178.0).max(0.5) + 0.9;
+    world.vehicles.push(Vehicle {
+        id: 2,
+        kind: VehicleKind::FighterJet,
+        pos: [34.0, jet_y, 178.0],
+        vel: [0.0; 3],
+        yaw: -0.6,
+        pitch: 0.0,
+        roll: 0.0,
+        hp: 400.0,
     });
 
     let engine = Rc::new(RefCell::new(Engine {
@@ -240,10 +251,10 @@ impl Engine {
 
         match self.mode {
             GameMode::Lobby => {
-                self.world.time_of_day = 0.28;
-                let t = (now_ms * 0.00035) as f32;
-                let cam = [t.cos() * 14.5 + 2.0, 5.2, t.sin() * 14.5 + 15.0];
-                let target = [2.0, 1.4, 15.0];
+                self.world.time_of_day = 0.26;
+                let t = (now_ms * 0.00028) as f32;
+                let cam = [t.sin() * 14.0 + 2.0, 6.2, 188.0 + t.cos() * 4.0];
+                let target = [0.0, 2.4, 168.0];
                 self.render_scene(cam, target, time_sec, false);
             }
             GameMode::Cutscene => {
@@ -372,31 +383,20 @@ impl Engine {
                 self.world.projectiles.push(m);
             }
         } else {
-            let spd = if self.input.keys[16] { 10.5 } else { 7.6 }; // Shift sprint
-            self.world.player_pos[0] = (self.world.player_pos[0] + wx * spd * dt).clamp(-90.0, 90.0);
-            self.world.player_pos[2] = (self.world.player_pos[2] + wz * spd * dt).clamp(-90.0, 90.0);
+            let spd = if self.input.keys[16] { 13.5 } else { 8.4 }; // Shift sprint
+            let prev_y = self.world.player_pos[1];
+            self.world.player_pos[0] = (self.world.player_pos[0] + wx * spd * dt).clamp(-360.0, 360.0);
+            self.world.player_pos[2] = (self.world.player_pos[2] + wz * spd * dt).clamp(-360.0, 360.0);
 
-            let mut ground = self
-                .world
-                .terrain_height(self.world.player_pos[0], self.world.player_pos[2])
-                + 1.7;
-            // Allow standing on Deer Blind elevated tower platform
-            for b in &self.world.buildings {
-                if (b.pos[0] - self.world.player_pos[0]).abs() < 1.9
-                    && (b.pos[2] - self.world.player_pos[2]).abs() < 1.9
-                {
-                    let top = if b.is_deer_blind { b.pos[1] + 4.0 } else { b.pos[1] + 0.9 };
-                    if self.world.player_pos[1] >= top - 1.2 && top > ground {
-                        ground = top;
-                    }
-                }
-            }
+            let mut p = self.world.player_pos;
+            let ground = self.world.resolve_player_collisions(&mut p, prev_y);
+            self.world.player_pos = p;
 
             if (self.input.jump_pressed || self.input.keys[32]) && self.on_ground {
-                self.vy = 7.8;
+                self.vy = 8.4;
                 self.on_ground = false;
             }
-            self.vy -= 18.5 * dt;
+            self.vy -= 19.0 * dt;
             self.world.player_pos[1] += self.vy * dt;
             if self.world.player_pos[1] <= ground {
                 self.world.player_pos[1] = ground;
@@ -584,15 +584,17 @@ impl Engine {
     }
 
     fn compute_build_placement(&self) -> ([f32; 3], bool) {
-        let bx = self.world.player_pos[0] + self.world.player_yaw.sin() * 4.5;
-        let bz = self.world.player_pos[2] - self.world.player_yaw.cos() * 4.5;
+        let is_dock = self.input.selected_build_key.contains("dock") || self.input.selected_build_key.contains("pier");
+        let dist = if is_dock { 5.2 } else { 4.5 };
+        let bx = self.world.player_pos[0] + self.world.player_yaw.sin() * dist;
+        let bz = self.world.player_pos[2] - self.world.player_yaw.cos() * dist;
         let gx = if self.input.build_snap { (bx / 2.0).round() * 2.0 } else { bx };
         let gz = if self.input.build_snap { (bz / 2.0).round() * 2.0 } else { bz };
-        let gy = self.world.terrain_height(gx, gz).max(-0.4) + 0.5;
-        let is_dock = self.input.selected_build_key.contains("dock") || self.input.selected_build_key.contains("pier");
-        let valid_height = is_dock || gy > -0.1;
+        let th = self.world.terrain_height(gx, gz);
+        let gy = if is_dock { -0.05 } else { th.max(-0.2) };
+        let valid_height = is_dock || th > -0.1;
         let overlaps = self.world.buildings.iter().any(|b| {
-            (b.pos[0] - gx).abs() < 1.2 && (b.pos[2] - gz).abs() < 1.2 && (b.pos[1] - gy).abs() < 1.2
+            (b.pos[0] - gx).abs() < 1.4 && (b.pos[2] - gz).abs() < 1.4 && (b.pos[1] - gy).abs() < 1.4
         });
         ([gx, gy, gz], valid_height && !overlaps)
     }
@@ -711,13 +713,13 @@ impl Engine {
         let proj = perspective(70.0_f32.to_radians(), aspect, 0.2, 340.0);
 
         let (cam, target, sky_top, sky_hor) = if ct < 8.0 {
-            let cam = [(ct * 0.55).sin() * 14.0, 5.2 + (ct * 1.4).sin() * 0.6, 56.0 - ct * 2.1];
-            let target = [0.0, 1.5, 36.0 - ct * 1.6];
+            let cam = [(ct * 0.55).sin() * 14.0, 5.2 + (ct * 1.4).sin() * 0.6, 248.0 - ct * 3.0];
+            let target = [0.0, 1.8, 224.0 - ct * 2.2];
             (cam, target, [0.06, 0.08, 0.14], [0.16, 0.22, 0.30])
         } else {
             let u = (ct - 8.0) / 4.0;
-            let cam = [6.0 * (1.0 - u), 2.4 + (1.0 - u) * 2.0, 26.0 - u * 8.0];
-            let target = [0.0, 2.0, 6.0];
+            let cam = [6.0 * (1.0 - u), 2.8 + (1.0 - u) * 2.0, 206.0 - u * 26.0];
+            let target = [0.0, 2.4, 168.0];
             (
                 cam,
                 target,
@@ -727,7 +729,7 @@ impl Engine {
         };
         let view = look_at(cam, target, [0.0, 1.0, 0.0]);
         let mvp = mul_mat4(&proj, &view);
-        let light_vp = ortho_mvp([25.0, 45.0, 25.0], [0.0, 0.0, 10.0]);
+        let light_vp = ortho_mvp([25.0, 45.0, 200.0], [0.0, 0.0, 180.0]);
 
         self.renderer.begin_frame(
             cam,
@@ -742,14 +744,14 @@ impl Engine {
         );
 
         // Stormy ocean
-        models::draw_ocean(&mut self.renderer, (ct * 3.0).sin() * 0.25);
+        models::draw_ocean(&mut self.renderer, cam, (ct * 3.0).sin() * 0.25);
         self.renderer.flush_batch(1, 0);
 
         // Smooth island terrain in distance
-        models::draw_terrain(&mut self.renderer, &self.world, 4);
+        models::draw_terrain(&mut self.renderer, &self.world, cam, 4);
 
         // Detailed Galleon splitting in half at ct == 4.0s!
-        let ship_z = 36.0 - (ct.min(8.0)) * 1.6;
+        let ship_z = 224.0 - (ct.min(8.0)) * 2.2;
         models::draw_galleon(&mut self.renderer, ct, ship_z, storm_flash);
 
         self.renderer.flush_batch(0, 0);
@@ -816,13 +818,16 @@ impl Engine {
             self.world.lightning_flash,
         );
 
-        // Subdivided reflective PBR ocean
-        models::draw_ocean(&mut self.renderer, 0.0);
+        // Subdivided reflective PBR ocean (camera-centered across 10x island!)
+        models::draw_ocean(&mut self.renderer, cam, 0.0);
         self.renderer.flush_batch(1, 0);
 
-        // Smooth continuous biome-blended island terrain mesh
+        // 10x Camera-centered multi-biome island terrain (Oasis, Volcano, Canyon, Plateaus, Atolls)
         let t_step = self.renderer.preset.terrain_step();
-        models::draw_terrain(&mut self.renderer, &self.world, t_step);
+        models::draw_terrain(&mut self.renderer, &self.world, cam, t_step);
+
+        // Iconic Beached Shipwreck Galleon offshore
+        models::draw_beached_galleon(&mut self.renderer);
 
         // Organic Nature & Ancient Shrines
         let dense = self.renderer.preset.dense_foliage();
@@ -841,12 +846,12 @@ impl Engine {
             models::draw_building(&mut self.renderer, b, time_sec);
         }
 
-        // Live 3D Articulated Castaways around campfire in Lobby mode
+        // Live 3D Articulated Castaways around campfire on the southern oasis beach in Lobby mode
         if self.mode == GameMode::Lobby {
             let castaways: [([f32; 3], [f32; 3], f32, u8); 3] = [
-                ([0.0, self.world.terrain_height(0.0, 13.6), 13.6], [0.92, 0.28, 0.24], 0.55, 2),
-                ([4.1, self.world.terrain_height(4.1, 13.9), 13.9], [0.18, 0.62, 0.94], -0.75, 1),
-                ([2.4, self.world.terrain_height(2.4, 17.5), 17.5], [0.96, 0.78, 0.18], 3.05, 3),
+                ([-0.4, self.world.terrain_height(-0.4, 171.2), 171.2], [0.92, 0.28, 0.24], 0.55, 2),
+                ([4.4, self.world.terrain_height(4.4, 171.6), 171.6], [0.98, 0.52, 0.14], -0.75, 1),
+                ([2.4, self.world.terrain_height(2.4, 175.2), 175.2], [0.22, 0.68, 0.94], 3.05, 3),
             ];
             for (pos, col, yaw, em) in castaways {
                 models::draw_humanoid(&mut self.renderer, pos, yaw, col, em, time_sec);
@@ -917,11 +922,18 @@ impl Engine {
                 self.world.player_yaw
             };
             let half = if self.input.selected_build_key.contains("deer_blind") {
-                [1.3, 2.2, 1.3]
+                [1.48, 2.2, 1.48]
+            } else if self.input.selected_build_key.contains("pier") || self.input.selected_build_key.contains("dock") {
+                [1.65, 0.25, 2.85]
             } else {
-                [1.0, 0.8, 1.0]
+                [1.15, 0.85, 1.15]
             };
-            self.renderer.push_hologram_box(pos, half, yaw, valid);
+            let hpos = if self.input.selected_build_key.contains("pier") || self.input.selected_build_key.contains("dock") {
+                [pos[0], pos[1] + 0.5, pos[2]]
+            } else {
+                [pos[0], pos[1] + half[1], pos[2]]
+            };
+            self.renderer.push_hologram_box(hpos, half, yaw, valid);
             self.renderer.flush_batch(0, 2);
         }
 

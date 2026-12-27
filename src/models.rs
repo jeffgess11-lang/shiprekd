@@ -33,18 +33,20 @@ fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 }
 
 // ============================================================
-// STAGE 1: CONTINUOUS SMOOTH DISPLACED TERRAIN & OCEAN MESH
+// STAGE 1: 10x CAMERA-CENTERED SMOOTH+CRISP TERRAIN & OCEAN
 // ============================================================
-pub fn draw_ocean(r: &mut Renderer, y_off: f32) {
+pub fn draw_ocean(r: &mut Renderer, cam: [f32; 3], y_off: f32) {
     let (u0, v0, u1, v1) = Renderer::tile_uv(1);
     let n = [0.0, 1.0, 0.0];
-    let col = [0.10, 0.48, 0.72];
-    let step = 18.0;
-    let half = 180.0;
-    let mut x = -half;
-    while x < half {
-        let mut z = -half;
-        while z < half {
+    let col = [0.10, 0.56, 0.78];
+    let step = 24.0;
+    let cx = (cam[0] / step).floor() * step;
+    let cz = (cam[2] / step).floor() * step;
+    let half = 240.0;
+    let mut x = cx - half;
+    while x < cx + half {
+        let mut z = cz - half;
+        while z < cz + half {
             let p00 = [x, -0.45 + y_off, z];
             let p10 = [x + step, -0.45 + y_off, z];
             let p01 = [x, -0.45 + y_off, z + step];
@@ -57,70 +59,129 @@ pub fn draw_ocean(r: &mut Renderer, y_off: f32) {
     }
 }
 
-pub fn draw_terrain(r: &mut Renderer, world: &WorldState, step_i: usize) {
-    let step = step_i as f32;
-    let extent = 62i32;
+pub fn draw_terrain(r: &mut Renderer, world: &WorldState, cam: [f32; 3], step_i: usize) {
+    let step = (step_i.max(2) as f32) * 1.5;
     let (u0, v0, u1, v1) = Renderer::tile_uv(0);
 
-    let sample = |x: f32, z: f32| -> ([f32; 3], [f32; 3], [f32; 3], f32) {
+    let sample = |x: f32, z: f32| -> ([f32; 3], [f32; 3], [f32; 3], f32, f32) {
         let h = world.terrain_height(x, z);
-        let hx = world.terrain_height(x + 1.2, z) - world.terrain_height(x - 1.2, z);
-        let hz = world.terrain_height(x, z + 1.2) - world.terrain_height(x, z - 1.2);
-        let n = norm3([-hx, 2.4, -hz]);
+        let hx = world.terrain_height(x + 1.8, z) - world.terrain_height(x - 1.8, z);
+        let hz = world.terrain_height(x, z + 1.8) - world.terrain_height(x, z - 1.8);
+        let n = norm3([-hx, 3.6, -hz]);
         let slope = 1.0 - n[1];
 
-        let wet_sand = [0.62, 0.56, 0.38];
-        let dry_sand = [0.93, 0.85, 0.60];
-        let lush_grass = [0.22, 0.56, 0.20];
-        let jungle_moss = [0.15, 0.42, 0.16];
-        let cliff_rock = [0.40, 0.39, 0.42];
+        let wet_sand = [0.68, 0.58, 0.36];
+        let dry_sand = [0.95, 0.85, 0.56];
+        let meadow = [0.34, 0.66, 0.22];
+        let jungle = [0.19, 0.48, 0.16];
+        let canyon_red = [0.74, 0.36, 0.22];
+        let cliff_rock = [0.42, 0.40, 0.42];
+        let volcano_rock = [0.24, 0.22, 0.26];
 
-        let mut col = if h < 0.05 {
+        let mut col = if h < 0.08 {
             wet_sand
-        } else if h < 1.05 {
-            lerp3(wet_sand, dry_sand, (h - 0.05) / 1.0)
-        } else if h < 2.2 {
-            lerp3(dry_sand, lush_grass, (h - 1.05) / 1.15)
-        } else if h < 5.0 {
-            lerp3(lush_grass, jungle_moss, (h - 2.2) / 2.8)
+        } else if h < 1.35 {
+            lerp3(wet_sand, dry_sand, (h - 0.08) / 1.27)
+        } else if h < 2.9 {
+            lerp3(dry_sand, meadow, (h - 1.35) / 1.55)
+        } else if h < 11.5 {
+            lerp3(meadow, jungle, (h - 2.9) / 8.6)
+        } else if h < 22.0 {
+            lerp3(jungle, cliff_rock, (h - 11.5) / 10.5)
         } else {
-            lerp3(jungle_moss, cliff_rock, (h - 5.0) / 2.5)
+            lerp3(cliff_rock, volcano_rock, (h - 22.0) / 14.0)
         };
-        if slope > 0.14 {
-            col = lerp3(col, cliff_rock, ((slope - 0.14) * 3.2).clamp(0.0, 0.92));
+
+        // Eastern Red Canyon biome tint
+        if x > 72.0 && x < 148.0 && z > -115.0 && z < 115.0 && h > 0.6 {
+            col = lerp3(col, canyon_red, 0.68);
         }
-        // Subtle vertex AO in craters/lowlands
+        // Steep slopes show exposed chiseled rock
+        if slope > 0.15 {
+            let rock_tint = if z < -70.0 { volcano_rock } else { cliff_rock };
+            col = lerp3(col, rock_tint, ((slope - 0.15) * 3.4).clamp(0.0, 0.92));
+        }
+
+        // Glowing lava inside northern volcano caldera!
+        let mut emissive = 0.0;
+        let vd = (x * x + (z + 135.0) * (z + 135.0)).sqrt();
+        if vd < 18.0 && h > 20.0 {
+            col = [1.0, 0.36, 0.06];
+            emissive = 1.6;
+        }
+
         let base_h = WorldState::base_terrain_height(world.seed, x, z);
         let crater_ao = (1.0 - (base_h - h).max(0.0) * 0.45).clamp(0.45, 1.0);
-        let ao = (0.72 + (h.clamp(-1.0, 6.0) + 1.0) * 0.04).min(1.0) * crater_ao;
-        ([x, h, z], n, col, ao)
+        let ao = (0.76 + (h.clamp(-1.0, 12.0) + 1.0) * 0.02).min(1.0) * crater_ao;
+        ([x, h, z], n, col, ao, emissive)
     };
 
-    let mut gx = -extent;
-    while gx < extent {
-        let mut gz = -extent;
-        while gz < extent {
-            let fx = gx as f32;
-            let fz = gz as f32;
-            if !r.in_range([fx + step * 0.5, 0.0, fz + step * 0.5]) {
-                gz += step_i as i32;
+    // Inner high-detail camera-centered ring
+    let cx = (cam[0] / step).floor() * step;
+    let cz = (cam[2] / step).floor() * step;
+    let inner_r = 104.0;
+    let mut fx = cx - inner_r;
+    while fx < cx + inner_r {
+        let mut fz = cz - inner_r;
+        while fz < cz + inner_r {
+            let (p00, n00, c00, a00, e00) = sample(fx, fz);
+            let (p10, n10, c10, a10, _) = sample(fx + step, fz);
+            let (p01, n01, c01, a01, _) = sample(fx, fz + step);
+            let (p11, n11, c11, a11, _) = sample(fx + step, fz + step);
+            if p00[1] < -2.6 && p10[1] < -2.6 && p01[1] < -2.6 && p11[1] < -2.6 {
+                fz += step;
                 continue;
             }
-            let (p00, n00, c00, a00) = sample(fx, fz);
-            let (p10, n10, c10, a10) = sample(fx + step, fz);
-            let (p01, n01, c01, a01) = sample(fx, fz + step);
-            let (p11, n11, c11, a11) = sample(fx + step, fz + step);
-            // Skip deep submerged tiles far offshore
-            if p00[1] < -2.35 && p10[1] < -2.35 && p01[1] < -2.35 && p11[1] < -2.35 {
-                gz += step_i as i32;
-                continue;
-            }
-            r.push_tri_smooth(p00, p01, p10, n00, n01, n10, c00, c01, c10, [u0, v0], [u0, v1], [u1, v0], 0.0, a00, a01, a10, 0.0);
-            r.push_tri_smooth(p10, p01, p11, n10, n01, n11, c10, c01, c11, [u1, v0], [u0, v1], [u1, v1], 0.0, a10, a01, a11, 0.0);
-            gz += step_i as i32;
+            r.push_tri_smooth(p00, p01, p10, n00, n01, n10, c00, c01, c10, [u0, v0], [u0, v1], [u1, v0], 0.0, a00, a01, a10, e00);
+            r.push_tri_smooth(p10, p01, p11, n10, n01, n11, c10, c01, c11, [u1, v0], [u0, v1], [u1, v1], 0.0, a10, a01, a11, e00);
+            fz += step;
         }
-        gx += step_i as i32;
+        fx += step;
     }
+
+    // Outer LOD ring so volcano, canyons & plateaus are visible across the 10x island!
+    let lstep = 18.0;
+    let lcx = (cam[0] / lstep).floor() * lstep;
+    let lcz = (cam[2] / lstep).floor() * lstep;
+    let outer_r = 288.0;
+    let mut lx = lcx - outer_r;
+    while lx < lcx + outer_r {
+        let mut lz = lcz - outer_r;
+        while lz < lcz + outer_r {
+            if (lx + lstep * 0.5 - cx).abs() < inner_r - lstep && (lz + lstep * 0.5 - cz).abs() < inner_r - lstep {
+                lz += lstep;
+                continue;
+            }
+            let (p00, n00, c00, a00, e00) = sample(lx, lz);
+            let (p10, n10, c10, a10, _) = sample(lx + lstep, lz);
+            let (p01, n01, c01, a01, _) = sample(lx, lz + lstep);
+            let (p11, n11, c11, a11, _) = sample(lx + lstep, lz + lstep);
+            if p00[1] < -2.6 && p10[1] < -2.6 && p01[1] < -2.6 && p11[1] < -2.6 {
+                lz += lstep;
+                continue;
+            }
+            r.push_tri_smooth(p00, p01, p10, n00, n01, n10, c00, c01, c10, [u0, v0], [u0, v1], [u1, v0], 0.0, a00, a01, a10, e00);
+            r.push_tri_smooth(p10, p01, p11, n10, n01, n11, c10, c01, c11, [u1, v0], [u0, v1], [u1, v1], 0.0, a10, a01, a11, e00);
+            lz += lstep;
+        }
+        lx += lstep;
+    }
+}
+
+// Permanent iconic beached Shipwreck Galleon offshore (matching concept art!)
+pub fn draw_beached_galleon(r: &mut Renderer) {
+    let pos = [-34.0, 0.55, 222.0];
+    let yaw = 0.55;
+    let pitch = 0.08;
+    let roll = -0.22;
+    let hull = [0.42, 0.25, 0.13];
+    let trim = [0.64, 0.46, 0.24];
+    r.push_ellipsoid(pos, [2.6, 1.5, 6.2], yaw, pitch, roll, 10, 6, hull, 7, 2.0, 0.95, 0.0);
+    r.push_oriented_box_mat(xf(pos, yaw, [0.0, 1.3, 3.0]), [1.9, 1.0, 1.8], yaw, pitch, roll, trim, 7, 2.0, 0.95, 0.0);
+    // Leaning broken masts + rigging crossbar
+    r.push_tapered_limb(xf(pos, yaw, [0.0, 1.0, -1.0]), xf(pos, yaw, [-1.4, 8.2, -1.2]), 0.22, 0.12, 6, trim, 2, 2.0, 1.0, 0.0);
+    r.push_tapered_limb(xf(pos, yaw, [-2.8, 5.4, -1.1]), xf(pos, yaw, [0.8, 6.2, -1.1]), 0.10, 0.08, 5, trim, 2, 2.0, 1.0, 0.0);
+    r.push_tapered_limb(xf(pos, yaw, [0.0, 1.0, 1.8]), xf(pos, yaw, [-0.8, 5.2, 2.0]), 0.18, 0.10, 6, trim, 2, 2.0, 1.0, 0.0);
 }
 
 // ============================================================
@@ -655,19 +716,29 @@ pub fn draw_building(r: &mut Renderer, b: &PlacedBuilding, time_sec: f32) {
         r.push_tapered_limb([p[0], p[1] + 0.15, p[2]], [p[0] + sway, p[1] + 0.25 + fl, p[2]], 0.36, 0.02, 7, [1.0, 0.42, 0.08], 10, 7.0, 1.0, 2.4);
         r.push_tapered_limb([p[0], p[1] + 0.18, p[2]], [p[0] - sway * 0.7, p[1] + 0.20 + fl * 0.7, p[2]], 0.22, 0.01, 6, [1.0, 0.88, 0.32], 10, 7.0, 1.0, 2.8);
     } else if b.is_deer_blind {
-        // 4 sturdy timber stilts + diagonal cross-bracing
+        // 4 full-height timber corner posts (ground -> roof!) + diagonal cross-bracing + front ladder
         let corners = [(-1.05, -1.05), (1.05, -1.05), (-1.05, 1.05), (1.05, 1.05)];
         for (cx, cz) in corners {
-            r.push_tapered_limb([p[0] + cx, p[1] - 0.2, p[2] + cz], [p[0] + cx, p[1] + 3.2, p[2] + cz], 0.14, 0.12, 6, [0.44, 0.28, 0.14], 2, 2.0, 0.85, 0.0);
+            r.push_tapered_limb([p[0] + cx, p[1] - 0.2, p[2] + cz], [p[0] + cx, p[1] + 4.85, p[2] + cz], 0.14, 0.11, 6, [0.46, 0.30, 0.14], 2, 2.0, 0.9, 0.0);
         }
-        r.push_tapered_limb([p[0] - 1.05, p[1] + 0.2, p[2] + 1.05], [p[0] + 1.05, p[1] + 2.8, p[2] + 1.05], 0.07, 0.07, 5, [0.46, 0.30, 0.16], 2, 2.0, 0.9, 0.0);
-        // Deck + camouflage sniper cabin + pitched thatch roof
-        r.push_box_mat([p[0], p[1] + 3.15, p[2]], [1.45, 0.16, 1.45], [0.58, 0.40, 0.22], 7, 2.0, 0.95, 0.0);
-        r.push_box_mat([p[0], p[1] + 3.72, p[2] - 1.25], [1.35, 0.52, 0.12], [0.48, 0.36, 0.20], 7, 2.0, 0.92, 0.0);
-        r.push_box_mat([p[0] - 1.25, p[1] + 3.72, p[2]], [0.12, 0.52, 1.25], [0.48, 0.36, 0.20], 7, 2.0, 0.92, 0.0);
-        r.push_box_mat([p[0] + 1.25, p[1] + 3.72, p[2]], [0.12, 0.52, 1.25], [0.48, 0.36, 0.20], 7, 2.0, 0.92, 0.0);
-        // Roof canopy
-        r.push_tapered_limb([p[0], p[1] + 4.7, p[2]], [p[0], p[1] + 5.65, p[2]], 1.95, 0.15, 4, [0.76, 0.66, 0.34], 7, 2.0, 1.0, 0.0);
+        // X-bracing on stilts
+        r.push_tapered_limb([p[0] - 1.05, p[1] + 0.2, p[2] - 1.05], [p[0] + 1.05, p[1] + 2.9, p[2] - 1.05], 0.07, 0.07, 5, [0.46, 0.30, 0.16], 2, 2.0, 0.9, 0.0);
+        r.push_tapered_limb([p[0] + 1.05, p[1] + 0.2, p[2] - 1.05], [p[0] - 1.05, p[1] + 2.9, p[2] - 1.05], 0.07, 0.07, 5, [0.46, 0.30, 0.16], 2, 2.0, 0.9, 0.0);
+        // Front climbable wooden ladder (rails + 6 rungs)
+        for lx in [-0.32f32, 0.32] {
+            r.push_tapered_limb([p[0] + lx, p[1] - 0.1, p[2] + 1.48], [p[0] + lx, p[1] + 3.25, p[2] + 1.18], 0.055, 0.055, 5, [0.54, 0.36, 0.18], 2, 2.0, 0.95, 0.0);
+        }
+        for rung in 0..6 {
+            let ry = p[1] + 0.45 + (rung as f32) * 0.48;
+            let rz = p[2] + 1.45 - (rung as f32) * 0.05;
+            r.push_tapered_limb([p[0] - 0.32, ry, rz], [p[0] + 0.32, ry, rz], 0.04, 0.04, 4, [0.62, 0.44, 0.22], 2, 2.0, 1.0, 0.0);
+        }
+        // Deck + wooden sniper railing + warm golden pitched thatch roof
+        r.push_box_mat([p[0], p[1] + 3.15, p[2]], [1.45, 0.16, 1.45], [0.60, 0.42, 0.22], 7, 2.0, 0.95, 0.0);
+        r.push_box_mat([p[0], p[1] + 3.72, p[2] - 1.25], [1.35, 0.52, 0.12], [0.52, 0.36, 0.18], 7, 2.0, 0.92, 0.0);
+        r.push_box_mat([p[0] - 1.25, p[1] + 3.72, p[2]], [0.12, 0.52, 1.25], [0.52, 0.36, 0.18], 7, 2.0, 0.92, 0.0);
+        r.push_box_mat([p[0] + 1.25, p[1] + 3.72, p[2]], [0.12, 0.52, 1.25], [0.52, 0.36, 0.18], 7, 2.0, 0.92, 0.0);
+        r.push_tapered_limb([p[0], p[1] + 4.72, p[2]], [p[0], p[1] + 5.75, p[2]], 2.15, 0.14, 4, [0.96, 0.80, 0.36], 7, 2.0, 1.0, 0.05);
     } else if b.is_turret {
         // Armored tripod + rotating gun housing + twin barrels + HDR cyan optic
         for k in 0..3 {
@@ -691,6 +762,26 @@ pub fn draw_building(r: &mut Renderer, b: &PlacedBuilding, time_sec: f32) {
         r.push_ellipsoid([p[0], p[1] + 3.85, p[2]], [1.35, 0.85, 0.22], dyaw, 0.25, 0.0, 9, 5, [0.84, 0.88, 0.92], 8, 4.0, 1.0, 0.0);
         let blink = if (time_sec * 4.0).sin() > 0.0 { 2.6 } else { 0.3 };
         r.push_ellipsoid([p[0], p[1] + 4.85, p[2]], [0.14, 0.14, 0.14], 0.0, 0.0, 0.0, 5, 4, [1.0, 0.18, 0.18], 15, 7.0, 1.0, blink);
+    } else if b.item_key.contains("pier") || b.item_key.contains("dock") {
+        // Walkable Wooden Pier / Dock on heavy timber stilts + mooring bollards!
+        let plank = [0.64, 0.44, 0.24];
+        let piling = [0.38, 0.24, 0.12];
+        r.push_oriented_box_mat(xf(p, b.yaw, [0.0, 0.48, 0.0]), [1.65, 0.14, 2.85], b.yaw, 0.0, 0.0, plank, 7, 2.0, 0.96, 0.0);
+        // Side trim rails + 4 timber stilts driven into seabed + mooring posts
+        for (sx, sz) in [(-1.45, -2.4), (1.45, -2.4), (-1.45, 2.4), (1.45, 2.4)] {
+            let bot = xf(p, b.yaw, [sx, -3.2, sz]);
+            let top = xf(p, b.yaw, [sx, 1.15, sz]);
+            r.push_tapered_limb(bot, top, 0.16, 0.14, 6, piling, 2, 2.0, 0.85, 0.0);
+        }
+    } else if b.item_key == "build_thatch_foundation" {
+        // Iconic Island Thatch Hut (timber walls + dark doorway + pitched golden straw roof!)
+        let wall = [0.56, 0.40, 0.22];
+        let thatch = [0.88, 0.74, 0.34];
+        r.push_oriented_box_mat(xf(p, b.yaw, [0.0, 1.05, 0.0]), [1.55, 1.05, 1.55], b.yaw, 0.0, 0.0, wall, 7, 2.0, 0.92, 0.0);
+        // Dark doorway cutout
+        r.push_oriented_box_mat(xf(p, b.yaw, [0.0, 0.80, 1.56]), [0.46, 0.78, 0.05], b.yaw, 0.0, 0.0, [0.10, 0.07, 0.05], 15, 0.0, 0.5, 0.0);
+        // Pitched golden thatch pyramid roof
+        r.push_tapered_limb(xf(p, b.yaw, [0.0, 2.05, 0.0]), xf(p, b.yaw, [0.0, 3.65, 0.0]), 2.45, 0.12, 4, thatch, 7, 2.0, 1.0, 0.0);
     } else {
         let (tile, mat, col) = if b.item_key.contains("bunker") {
             (11, 0.0, [0.60, 0.62, 0.58])
@@ -701,10 +792,9 @@ pub fn draw_building(r: &mut Renderer, b: &PlacedBuilding, time_sec: f32) {
         } else {
             (7, 2.0, [0.74, 0.58, 0.36])
         };
-        r.push_oriented_box_mat(p, [1.0, 0.82, 1.0], b.yaw, 0.0, 0.0, col, tile, mat, 0.95, 0.0);
-        // Architectural corner trim posts
-        for (cx, cz) in [(-0.96, -0.96), (0.96, -0.96), (-0.96, 0.96), (0.96, 0.96)] {
-            r.push_oriented_box_mat(xf(p, b.yaw, [cx, 0.0, cz]), [0.12, 0.88, 0.12], b.yaw, 0.0, 0.0, [col[0] * 0.72, col[1] * 0.72, col[2] * 0.72], 2, mat, 0.85, 0.0);
+        r.push_oriented_box_mat(xf(p, b.yaw, [0.0, 0.82, 0.0]), [1.15, 0.85, 1.15], b.yaw, 0.0, 0.0, col, tile, mat, 0.95, 0.0);
+        for (cx, cz) in [(-1.08, -1.08), (1.08, -1.08), (-1.08, 1.08), (1.08, 1.08)] {
+            r.push_oriented_box_mat(xf(p, b.yaw, [cx, 0.85, cz]), [0.12, 0.92, 0.12], b.yaw, 0.0, 0.0, [col[0] * 0.72, col[1] * 0.72, col[2] * 0.72], 2, mat, 0.85, 0.0);
         }
     }
 }
