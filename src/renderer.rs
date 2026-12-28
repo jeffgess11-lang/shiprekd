@@ -115,6 +115,7 @@ pub struct Renderer {
     shadow_fbo: WebGlFramebuffer,
     shadow_tex: WebGlTexture,
     atlas_tex: WebGlTexture,
+    orm_tex: WebGlTexture,
     scene_vao: WebGlVertexArrayObject,
     scene_vbo: WebGlBuffer,
     quad_vao: WebGlVertexArrayObject,
@@ -122,6 +123,7 @@ pub struct Renderer {
     u_mvp: Option<WebGlUniformLocation>,
     u_light_vp: Option<WebGlUniformLocation>,
     u_atlas: Option<WebGlUniformLocation>,
+    u_orm_atlas: Option<WebGlUniformLocation>,
     u_shadow_map: Option<WebGlUniformLocation>,
     u_use_shadow: Option<WebGlUniformLocation>,
     u_cam_pos: Option<WebGlUniformLocation>,
@@ -218,6 +220,7 @@ impl Renderer {
         in vec4 v_shadow_coord;
         in vec3 v_world_pos;
         uniform sampler2D u_atlas;
+        uniform sampler2D u_orm_atlas;
         uniform sampler2D u_shadow_map;
         uniform float u_use_shadow;
         uniform vec3 u_cam_pos;
@@ -330,7 +333,15 @@ impl Renderer {
                 roughness = 0.3;
             }
 
-            // Stage 1: Crisp quantized pixel-art micro-noise breakup + sRGB->Linear albedo
+            // Stage 1: Crisp quantized pixel-art micro-noise breakup + ArmorPaint/ambientCG ORM channel-packed map
+            vec3 orm = texture(u_orm_atlas, v_uv).rgb;
+            float texAo = orm.r;
+            float texRough = orm.g;
+            float texMetal = orm.b;
+            ao *= texAo;
+            roughness = mix(roughness, texRough, 0.72);
+            metallic = max(metallic, texMetal);
+
             float micro = fbm(floor(v_world_pos * 5.0) * 0.25);
             vec3 rawAlbedo = v_col * tex.rgb * mix(0.86, 1.14, micro);
             vec3 albedo = pow(max(rawAlbedo, vec3(0.001)), vec3(2.2));
@@ -648,6 +659,7 @@ impl Renderer {
         gl.vertex_attrib_pointer_with_i32(0, 2, GL::FLOAT, false, 8, 0);
 
         let atlas_tex = create_procedural_atlas(&gl)?;
+        let orm_tex = create_orm_atlas(&gl)?;
 
         let fbo = gl.create_framebuffer().ok_or("fbo")?;
         let color_tex = gl.create_texture().ok_or("ctex")?;
@@ -689,6 +701,7 @@ impl Renderer {
         let u_mvp = gl.get_uniform_location(&scene_prog, "u_mvp");
         let u_light_vp = gl.get_uniform_location(&scene_prog, "u_light_vp");
         let u_atlas = gl.get_uniform_location(&scene_prog, "u_atlas");
+        let u_orm_atlas = gl.get_uniform_location(&scene_prog, "u_orm_atlas");
         let u_shadow_map = gl.get_uniform_location(&scene_prog, "u_shadow_map");
         let u_use_shadow = gl.get_uniform_location(&scene_prog, "u_use_shadow");
         let u_cam_pos = gl.get_uniform_location(&scene_prog, "u_cam_pos");
@@ -737,12 +750,14 @@ impl Renderer {
             shadow_fbo,
             shadow_tex,
             atlas_tex,
+            orm_tex,
             scene_vao,
             scene_vbo,
             quad_vao,
             u_mvp,
             u_light_vp,
             u_atlas,
+            u_orm_atlas,
             u_shadow_map,
             u_use_shadow,
             u_cam_pos,
@@ -940,6 +955,9 @@ impl Renderer {
         gl.active_texture(GL::TEXTURE1);
         gl.bind_texture(GL::TEXTURE_2D, Some(&self.shadow_tex));
         gl.uniform1i(self.u_shadow_map.as_ref(), 1);
+        gl.active_texture(GL::TEXTURE2);
+        gl.bind_texture(GL::TEXTURE_2D, Some(&self.orm_tex));
+        gl.uniform1i(self.u_orm_atlas.as_ref(), 2);
         gl.uniform1f(
             self.u_use_shadow.as_ref(),
             if self.shadow_ready && self.shadows_enabled && self.preset.uses_shadow_map() { 1.0 } else { 0.0 },
@@ -1470,6 +1488,85 @@ fn create_procedural_atlas(gl: &GL) -> Result<WebGlTexture, JsValue> {
         }
     }
     let tex = gl.create_texture().ok_or("atlas")?;
+    gl.bind_texture(GL::TEXTURE_2D, Some(&tex));
+    gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_u8_array(
+        GL::TEXTURE_2D, 0, GL::RGBA as i32, size as i32, size as i32, 0, GL::RGBA, GL::UNSIGNED_BYTE, Some(&pixels),
+    )?;
+    gl.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_MIN_FILTER, GL::NEAREST as i32);
+    gl.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_MAG_FILTER, GL::NEAREST as i32);
+    gl.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_WRAP_S, GL::CLAMP_TO_EDGE as i32);
+    gl.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_WRAP_T, GL::CLAMP_TO_EDGE as i32);
+    Ok(tex)
+}
+
+fn create_orm_atlas(gl: &GL) -> Result<WebGlTexture, JsValue> {
+    // ArmorPaint / ambientCG / Poly Haven channel-packed ORM atlas (256x256, 4x4 of 64x64 tiles):
+    //   R = Cavity Ambient Occlusion (crevices, plank seams, cracks, bark rings)
+    //   G = Per-pixel Roughness (matte sand/wood/bark vs glossy metal/rivets/water/berries)
+    //   B = Metallic (aircraft alloy, concrete rebar, ore veins, rivets)
+    let size = 256u32;
+    let tile_sz = 64u32;
+    let mut pixels = vec![255u8; (size * size * 4) as usize];
+    for y in 0..size {
+        for x in 0..size {
+            let tx = x / tile_sz;
+            let ty = y / tile_sz;
+            let lx = x % tile_sz;
+            let ly = y % tile_sz;
+            let tile = ty * 4 + tx;
+            let h = ((lx.wrapping_mul(73856093)) ^ (ly.wrapping_mul(19349663)) ^ tile.wrapping_mul(83492791)) & 31;
+            let (ao, rough, metal): (u8, u8, u8) = match tile {
+                0 => (235u8.saturating_sub((h / 2) as u8), 228u8.saturating_sub((h / 3) as u8), 0), // Sand / grass
+                1 => (255, 22, 10),                                                                  // Ocean ripples
+                2 => { // Palm bark rings
+                    let seam = (ly % 10) < 2;
+                    (if seam { 145 } else { 235 }, if seam { 248 } else { 218 }, 0)
+                }
+                3 => { // Palm frond veins
+                    let vein = (lx as i32 - 32).abs() < 2 || ((lx + ly) % 10 == 0);
+                    (if vein { 188 } else { 245 }, if vein { 155 } else { 182 }, 0)
+                }
+                4 => { // Cracked rock / ore
+                    let crack = (lx == ly && lx > 10 && lx < 54) || (lx + ly == 60);
+                    (if crack { 112 } else { 238u8.saturating_sub((h / 2) as u8) }, if crack { 250 } else { 215 }, if crack { 40 } else { 0 })
+                }
+                5 => (220u8.saturating_sub((h / 2) as u8), 165, 0),                                  // Berry bush
+                6 => { // Tiki shrine runes
+                    let rune = ((lx as i32 - 32).abs() < 3 && ly > 10 && ly < 54)
+                        || (ly == 18 && lx > 14 && lx < 50)
+                        || (ly == 44 && lx > 18 && lx < 46);
+                    (if rune { 130 } else { 235 }, if rune { 95 } else { 212 }, if rune { 120 } else { 0 })
+                }
+                7 => { // Timber planks / thatch weave
+                    let seam = ly % 16 == 0 || (lx == 0 && (ly / 16) % 2 == 0);
+                    (if seam { 122 } else { 240u8.saturating_sub((h / 2) as u8) }, if seam { 246 } else { 208 }, 0)
+                }
+                8 => { // Riveted aircraft alloy metal
+                    let border = lx < 2 || ly < 2 || lx > 61 || ly > 61;
+                    let rivet = (lx == 6 || lx == 57) && (ly == 6 || ly == 57);
+                    (if border { 145 } else { 248 }, if rivet { 38 } else if border { 120 } else { 64 }, 212)
+                }
+                9 => (232, 224u8.saturating_sub((h / 2) as u8), 0),                                  // Fur / cloth
+                10 => (255, 80, 0),                                                                  // Fire / embers
+                11 => { // Concrete bunker blocks
+                    let seam = lx == 31 || ly == 31 || lx == 0 || ly == 0;
+                    (if seam { 132 } else { 238u8.saturating_sub((h / 2) as u8) }, if seam { 250 } else { 228 }, 0)
+                }
+                12 => (255, 110, 0),                                                                 // Hologram
+                13 => { // Canoe wood ribs
+                    let rib = lx % 12 == 0;
+                    (if rib { 136 } else { 236 }, if rib { 235 } else { 196 }, 0)
+                }
+                _ => (255, 180, 0),
+            };
+            let i = ((y * size + x) * 4) as usize;
+            pixels[i] = ao;
+            pixels[i + 1] = rough;
+            pixels[i + 2] = metal;
+            pixels[i + 3] = 255;
+        }
+    }
+    let tex = gl.create_texture().ok_or("orm_atlas")?;
     gl.bind_texture(GL::TEXTURE_2D, Some(&tex));
     gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_u8_array(
         GL::TEXTURE_2D, 0, GL::RGBA as i32, size as i32, size as i32, 0, GL::RGBA, GL::UNSIGNED_BYTE, Some(&pixels),
