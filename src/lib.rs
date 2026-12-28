@@ -27,13 +27,15 @@ extern "C" {
 const BUILD_CYCLE: &[&str] = &[
     "build_thatch_foundation",
     "build_wood_wall",
-    "build_wood_dock",
+    "build_wood_pier",
     "build_wood_deer_blind",
     "build_thatch_campfire",
     "build_bunker_wall",
     "build_metal_auto_turret",
     "build_metal_radar_tower",
-    "build_bunker_helipad",
+    "build_tech_jump_pad",
+    "build_tech_cannon",
+    "build_tech_tiki_disco",
 ];
 
 pub struct PeerPlayer {
@@ -53,10 +55,13 @@ pub struct InputState {
     pub interact_pressed: bool,
     pub build_mode: bool,
     pub build_snap: bool,
+    pub build_rot_offset: f32,
     pub build_idx: usize,
     pub selected_build_key: String,
     pub throttle: f32,
     pub touch_attack_cd: f32,
+    pub jump_held: bool,
+    pub gliding: bool,
 }
 
 impl Default for InputState {
@@ -72,10 +77,13 @@ impl Default for InputState {
             interact_pressed: false,
             build_mode: false,
             build_snap: true,
+            build_rot_offset: 0.0,
             build_idx: 0,
             selected_build_key: BUILD_CYCLE[0].into(),
             throttle: 0.0,
             touch_attack_cd: 0.0,
+            jump_held: false,
+            gliding: false,
         }
     }
 }
@@ -383,7 +391,16 @@ impl Engine {
                 self.world.projectiles.push(m);
             }
         } else {
-            let spd = if self.input.keys[16] { 13.5 } else { 8.4 }; // Shift sprint
+            let max_p = self.renderer.preset.max_particles();
+            let wants_glide = !self.on_ground && self.vy < -0.6 && (self.input.keys[32] || self.input.jump_held);
+            self.input.gliding = wants_glide;
+            let spd = if wants_glide {
+                18.5
+            } else if self.input.keys[16] {
+                13.5
+            } else {
+                8.4
+            };
             let prev_y = self.world.player_pos[1];
             self.world.player_pos[0] = (self.world.player_pos[0] + wx * spd * dt).clamp(-360.0, 360.0);
             self.world.player_pos[2] = (self.world.player_pos[2] + wz * spd * dt).clamp(-360.0, 360.0);
@@ -392,16 +409,26 @@ impl Engine {
             let ground = self.world.resolve_player_collisions(&mut p, prev_y);
             self.world.player_pos = p;
 
-            if (self.input.jump_pressed || self.input.keys[32]) && self.on_ground {
+            if self.world.check_jump_pad_launch() && self.vy <= 2.0 {
+                self.vy = 26.5;
+                self.on_ground = false;
+                self.world.spawn_particles(self.world.player_pos, [0.16, 0.96, 1.0], 14, 7.5, max_p);
+                self.world.push_toast("🚀 BOUNCE LAUNCH! Hold JUMP to Paraglide!");
+            } else if (self.input.jump_pressed || self.input.keys[32]) && self.on_ground {
                 self.vy = 8.4;
                 self.on_ground = false;
             }
-            self.vy -= 19.0 * dt;
+            if wants_glide {
+                self.vy = (self.vy - 4.5 * dt).max(-3.2); // Smooth Tropical Paraglider descent!
+            } else {
+                self.vy -= 19.0 * dt;
+            }
             self.world.player_pos[1] += self.vy * dt;
             if self.world.player_pos[1] <= ground {
                 self.world.player_pos[1] = ground;
                 self.vy = 0.0;
                 self.on_ground = true;
+                self.input.gliding = false;
             }
         }
 
@@ -583,26 +610,101 @@ impl Engine {
         }
     }
 
-    fn compute_build_placement(&self) -> ([f32; 3], bool) {
+    fn compute_build_placement(&self) -> ([f32; 3], f32, bool) {
         let is_dock = self.input.selected_build_key.contains("dock") || self.input.selected_build_key.contains("pier");
-        let dist = if is_dock { 5.2 } else { 4.5 };
+        let dist = if is_dock { 5.8 } else { 4.8 };
         let bx = self.world.player_pos[0] + self.world.player_yaw.sin() * dist;
         let bz = self.world.player_pos[2] - self.world.player_yaw.cos() * dist;
-        let gx = if self.input.build_snap { (bx / 2.0).round() * 2.0 } else { bx };
-        let gz = if self.input.build_snap { (bz / 2.0).round() * 2.0 } else { bz };
+        let mut yaw = if self.input.build_snap {
+            ((self.world.player_yaw + self.input.build_rot_offset) / std::f32::consts::FRAC_PI_4).round()
+                * std::f32::consts::FRAC_PI_4
+        } else {
+            self.world.player_yaw + self.input.build_rot_offset
+        };
+        let mut gx = if self.input.build_snap { (bx / 2.0).round() * 2.0 } else { bx };
+        let mut gz = if self.input.build_snap { (bz / 2.0).round() * 2.0 } else { bz };
         let th = self.world.terrain_height(gx, gz);
-        let gy = if is_dock { -0.05 } else { th.max(-0.2) };
-        let valid_height = is_dock || th > -0.1;
+        let mut gy = if is_dock { -0.05 } else { th.max(-0.2) };
+
+        // Smart Piece-to-Piece Edge & Stack Snapping!
+        if self.input.build_snap {
+            let mut best_d2 = if is_dock { 42.0 } else { 18.0 };
+            for b in &self.world.buildings {
+                let d2 = (b.pos[0] - bx).powi(2) + (b.pos[2] - bz).powi(2);
+                if d2 < best_d2 {
+                    let b_is_dock = b.item_key.contains("pier") || b.item_key.contains("dock");
+                    if is_dock && b_is_dock {
+                        // Snap pier cleanly end-to-end!
+                        let dx = bx - b.pos[0];
+                        let dz = bz - b.pos[2];
+                        let (sy, cy) = (-b.yaw).sin_cos();
+                        let lz = -dx * sy + dz * cy;
+                        let dir = if lz >= 0.0 { 5.6 } else { -5.6 };
+                        let (ws, wc) = b.yaw.sin_cos();
+                        gx = b.pos[0] + dir * ws;
+                        gz = b.pos[2] + dir * wc;
+                        gy = b.pos[1];
+                        yaw = b.yaw;
+                        best_d2 = d2;
+                    } else if !is_dock && !b_is_dock && !b.is_campfire {
+                        // Stack upward if looking up, else snap edge-to-edge!
+                        if self.world.player_pitch > 0.28 {
+                            gx = b.pos[0];
+                            gz = b.pos[2];
+                            gy = b.pos[1] + 1.68;
+                            yaw = b.yaw;
+                        } else {
+                            let dx = bx - b.pos[0];
+                            let dz = bz - b.pos[2];
+                            if dx.abs() > dz.abs() {
+                                gx = b.pos[0] + if dx >= 0.0 { 2.3 } else { -2.3 };
+                                gz = b.pos[2];
+                            } else {
+                                gx = b.pos[0];
+                                gz = b.pos[2] + if dz >= 0.0 { 2.3 } else { -2.3 };
+                            }
+                            gy = b.pos[1];
+                            yaw = b.yaw;
+                        }
+                        best_d2 = d2;
+                    }
+                }
+            }
+        }
+
+        let valid_height = is_dock || self.world.terrain_height(gx, gz) > -0.15 || gy > 0.5;
         let overlaps = self.world.buildings.iter().any(|b| {
-            (b.pos[0] - gx).abs() < 1.4 && (b.pos[2] - gz).abs() < 1.4 && (b.pos[1] - gy).abs() < 1.4
+            (b.pos[0] - gx).abs() < 1.1 && (b.pos[2] - gz).abs() < 1.1 && (b.pos[1] - gy).abs() < 1.1
         });
-        ([gx, gy, gz], valid_height && !overlaps)
+        ([gx, gy, gz], yaw, valid_height && !overlaps)
+    }
+
+    fn demolish_targeted_building(&mut self) {
+        let max_p = self.renderer.preset.max_particles();
+        let bx = self.world.player_pos[0] + self.world.player_yaw.sin() * 4.5;
+        let bz = self.world.player_pos[2] - self.world.player_yaw.cos() * 4.5;
+        let mut target_idx = None;
+        let mut best = 16.0;
+        for (i, b) in self.world.buildings.iter().enumerate() {
+            let d2 = (b.pos[0] - bx).powi(2) + (b.pos[2] - bz).powi(2);
+            if d2 < best {
+                best = d2;
+                target_idx = Some(i);
+            }
+        }
+        if let Some(i) = target_idx {
+            let b = self.world.buildings.remove(i);
+            let wid = self.registry.id_of("wood");
+            *self.world.inventory.entry(wid).or_insert(0) += 4;
+            self.world.spawn_particles(b.pos, [0.75, 0.52, 0.24], 12, 5.2, max_p);
+            self.world.push_toast("💥 Demolished! (+4 Driftwood)");
+        }
     }
 
     fn handle_interact(&mut self) {
         let max_p = self.renderer.preset.max_particles();
         if self.input.build_mode {
-            let (pos, valid) = self.compute_build_placement();
+            let (pos, yaw, valid) = self.compute_build_placement();
             if !valid {
                 self.world.push_toast("Cannot build there!");
                 return;
@@ -617,12 +719,7 @@ impl Engine {
                 id,
                 item_key: key.clone(),
                 pos,
-                yaw: if self.input.build_snap {
-                    (self.world.player_yaw / (std::f32::consts::FRAC_PI_2)).round()
-                        * std::f32::consts::FRAC_PI_2
-                } else {
-                    self.world.player_yaw
-                },
+                yaw,
                 hp: 200.0,
                 is_deer_blind: is_blind,
                 is_turret,
@@ -630,18 +727,62 @@ impl Engine {
                 is_campfire,
                 turret_cd: 0.0,
             });
-            if self.world.buildings.len() >= 6 && self.world.islander_alert < 0.2 {
+            if self.world.buildings.len() >= 10 && self.world.islander_alert < 0.2 {
                 self.world.islander_alert = 0.25;
                 self.world.push_toast("⚠️ Base grew! Smoke spotted by Islanders!");
             }
             self.world.spawn_particles(pos, [0.9, 0.85, 0.45], 6, 2.8, max_p);
             if is_blind {
-                self.world.push_toast("🦌 Deer Blind built! Climb inside for Stealth!");
+                self.world.push_toast("🦌 Deer Blind built! Climb ladder for Stealth!");
             } else if is_turret {
                 self.world.push_toast("🤖 Auto-Turret online!");
             } else if is_radar {
                 self.world.push_toast("📡 Radar Tower online! Minimap active!");
+            } else if key.contains("jump_pad") {
+                self.world.push_toast("🚀 Bounce Pad placed! Step on it to launch!");
+            } else if key.contains("tiki_disco") {
+                self.world.push_toast("🪩 Tiki Disco online! Permanent CRAB RAVE!");
+            } else if key.contains("cannon") {
+                self.world.push_toast("💣 Coconut Mortar ready! Exit build & press E to fire!");
             }
+            return;
+        }
+
+        // Open nearby Golden Supply Drop Crate!
+        let px = self.world.player_pos[0];
+        let pz = self.world.player_pos[2];
+        if let Some(idx) = self.world.supply_drops.iter().position(|sd| {
+            sd.landed && (sd.pos[0] - px).powi(2) + (sd.pos[2] - pz).powi(2) < 16.0
+        }) {
+            let sd = self.world.supply_drops.remove(idx);
+            for (k, c) in [("titanium", 6), ("fuel", 6), ("electronics", 6), ("relic_shard", 3), ("special_banana_launcher", 1)] {
+                let id = self.registry.id_of(k);
+                *self.world.inventory.entry(id).or_insert(0) += c;
+            }
+            self.world.equipped_weapon = Some(self.registry.id_of("special_banana_launcher"));
+            self.world.spawn_particles(sd.pos, [1.0, 0.86, 0.20], 18, 7.5, max_p);
+            self.world.push_toast("🎁 SUPPLY DROP! Equipped Tactical Banana Launcher + Titanium!");
+            return;
+        }
+
+        // Fire nearby Pirate Coconut Mortar!
+        if let Some(cannon) = self.world.buildings.iter().find(|b| {
+            b.item_key.contains("cannon") && (b.pos[0] - px).powi(2) + (b.pos[2] - pz).powi(2) < 16.0
+        }).cloned() {
+            for spread in [-0.14f32, 0.0, 0.14] {
+                let yaw = self.world.player_yaw + spread;
+                self.world.projectiles.push(Projectile {
+                    pos: [cannon.pos[0], cannon.pos[1] + 1.5, cannon.pos[2]],
+                    vel: [yaw.sin() * 52.0, 14.0, -yaw.cos() * 52.0],
+                    damage: 145.0,
+                    from_player: true,
+                    explosive: true,
+                    life: 3.5,
+                    col: [1.0, 0.62, 0.12],
+                });
+            }
+            self.world.spawn_particles([cannon.pos[0], cannon.pos[1] + 1.4, cannon.pos[2]], [1.0, 0.55, 0.12], 14, 6.0, max_p);
+            self.world.push_toast("💣 BOOM! Triple Coconut Mortar Barrage!");
             return;
         }
 
@@ -917,6 +1058,11 @@ impl Engine {
             self.renderer.push_ellipsoid([b[0], b[1] + dip - 0.10, b[2]], [0.15, 0.10, 0.15], 0.0, 0.0, 0.0, 6, 4, [0.98, 0.98, 0.98], 15, 3.0, 1.0, 0.2);
         }
 
+        // Golden Supply Drop Crates
+        for sd in &self.world.supply_drops {
+            models::draw_supply_drop(&mut self.renderer, sd, time_sec);
+        }
+
         // Glowing HDR Projectiles & Missiles
         for p in &self.world.projectiles {
             self.renderer.push_ellipsoid(p.pos, [0.18, 0.18, 0.38], 0.0, 0.0, 0.0, 6, 4, p.col, 10, 7.0, 1.0, 2.4);
@@ -930,19 +1076,15 @@ impl Engine {
         }
         self.renderer.flush_batch(0, 1);
 
-        // Build mode green/red hologram preview
+        // Build mode green/red hologram preview (with smart edge/stack snapping & rotation!)
         if self.mode == GameMode::Playing && self.input.build_mode {
-            let (pos, valid) = self.compute_build_placement();
-            let yaw = if self.input.build_snap {
-                (self.world.player_yaw / std::f32::consts::FRAC_PI_2).round()
-                    * std::f32::consts::FRAC_PI_2
-            } else {
-                self.world.player_yaw
-            };
+            let (pos, yaw, valid) = self.compute_build_placement();
             let half = if self.input.selected_build_key.contains("deer_blind") {
                 [1.48, 2.2, 1.48]
             } else if self.input.selected_build_key.contains("pier") || self.input.selected_build_key.contains("dock") {
                 [1.65, 0.25, 2.85]
+            } else if self.input.selected_build_key.contains("jump_pad") {
+                [1.35, 0.22, 1.35]
             } else {
                 [1.15, 0.85, 1.15]
             };
@@ -1266,6 +1408,53 @@ pub fn api_cycle_build_part() -> String {
 }
 
 #[wasm_bindgen]
+pub fn api_select_build_part(key: &str) {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            let mut eng = rc.borrow_mut();
+            eng.input.selected_build_key = key.to_string();
+            eng.input.build_mode = true;
+            eng.emit_hud();
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn api_rotate_build() {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            let mut eng = rc.borrow_mut();
+            eng.input.build_rot_offset += std::f32::consts::FRAC_PI_4;
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn api_demolish_building() {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            rc.borrow_mut().demolish_targeted_building();
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn api_trigger_chaos(kind: &str) {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            let mut eng = rc.borrow_mut();
+            let max_p = eng.renderer.preset.max_particles();
+            match kind {
+                "firework" => eng.world.launch_firework(max_p),
+                "supply_drop" => eng.world.spawn_supply_drop(),
+                "crabzilla" => eng.world.spawn_crabzilla(),
+                _ => {}
+            }
+        }
+    });
+}
+
+#[wasm_bindgen]
 pub fn api_trigger_emote(emote_id: u8) {
     ENGINE.with(|e| {
         if let Some(rc) = e.borrow().as_ref() {
@@ -1374,6 +1563,7 @@ pub fn api_touch_input(
             eng.input.look_dy += ldy;
             eng.input.throttle = throttle;
             if jump { eng.input.jump_pressed = true; }
+            eng.input.jump_held = jump;
             if atk { eng.input.attack_pressed = true; }
             if interact { eng.input.interact_pressed = true; }
             eng.input.build_mode = build;
@@ -1404,6 +1594,8 @@ fn attach_events(
             match code {
                 66 => eng.input.build_mode = !eng.input.build_mode, // B
                 71 => { eng.input.build_snap = !eng.input.build_snap; } // G snap toggle
+                81 => { eng.input.build_rot_offset += std::f32::consts::FRAC_PI_4; } // Q rotate build
+                88 => { if eng.input.build_mode { eng.demolish_targeted_building(); } } // X demolish
                 69 | 70 => eng.input.interact_pressed = true, // E / F
                 82 => {
                     let eng = &mut *eng;
@@ -1415,6 +1607,10 @@ fn attach_events(
                 51 => eng.world.trigger_emote(3), // 3 Crab Rave
                 52 => eng.world.trigger_emote(4), // 4
                 53 => eng.world.trigger_emote(5), // 5
+                54 => {
+                    let max_p = eng.renderer.preset.max_particles();
+                    eng.world.launch_firework(max_p);
+                } // 6 Fireworks!
                 _ => {}
             }
         }

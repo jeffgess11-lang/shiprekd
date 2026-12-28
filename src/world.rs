@@ -15,6 +15,7 @@ pub enum EntityKind {
     IslanderWarrior,
     IslanderArcher,
     IslanderBlowgunner,
+    MegaCrabzilla,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -111,6 +112,13 @@ pub struct Canoe {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SupplyDrop {
+    pub id: u32,
+    pub pos: [f32; 3],
+    pub landed: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Projectile {
     pub pos: [f32; 3],
     pub vel: [f32; 3],
@@ -185,6 +193,16 @@ pub struct WorldState {
     pub boombox_timer: f32,
     #[serde(default)]
     pub raid_cooldown: f32,
+    #[serde(default)]
+    pub supply_drops: Vec<SupplyDrop>,
+    #[serde(default)]
+    pub supply_timer: f32,
+    #[serde(default)]
+    pub kill_combo: u32,
+    #[serde(default)]
+    pub combo_timer: f32,
+    #[serde(default)]
+    pub volcano_timer: f32,
     #[serde(skip)]
     pub projectiles: Vec<Projectile>,
     #[serde(skip)]
@@ -244,6 +262,11 @@ impl WorldState {
             lightning_flash: 0.0,
             boombox_timer: 0.0,
             raid_cooldown: 25.0,
+            supply_drops: Vec::new(),
+            supply_timer: 22.0,
+            kill_combo: 0,
+            combo_timer: 0.0,
+            volcano_timer: 14.0,
             projectiles: Vec::new(),
             particles: Vec::new(),
             fishing_state: FishingState::Idle,
@@ -344,10 +367,76 @@ impl WorldState {
             (0.95, 0.95, b.pos[1] + 1.55, 1.6, false)
         } else if b.is_radar {
             (0.85, 0.85, b.pos[1] + 3.6, 3.6, false)
+        } else if b.item_key.contains("jump_pad") {
+            (1.35, 1.35, b.pos[1] + 0.35, 0.4, true)
+        } else if b.item_key.contains("tiki_disco") {
+            (0.95, 0.95, b.pos[1] + 3.2, 3.2, false)
+        } else if b.item_key.contains("cannon") {
+            (1.15, 1.15, b.pos[1] + 1.25, 1.3, false)
         } else {
             // Walls, huts, bunkers, fences, crates
             (1.15, 1.15, b.pos[1] + 1.65, 1.7, true)
         }
+    }
+
+    pub fn check_jump_pad_launch(&self) -> bool {
+        let px = self.player_pos[0];
+        let py = self.player_pos[1] - 1.72;
+        let pz = self.player_pos[2];
+        self.buildings.iter().any(|b| {
+            b.item_key.contains("jump_pad")
+                && (b.pos[0] - px).abs() < 1.55
+                && (b.pos[2] - pz).abs() < 1.55
+                && (py - (b.pos[1] + 0.35)).abs() < 0.95
+        })
+    }
+
+    pub fn spawn_supply_drop(&mut self) {
+        let ox = self.player_pos[0] + (self.rng_next() - 0.5) * 48.0;
+        let oz = self.player_pos[2] + (self.rng_next() - 0.5) * 48.0;
+        let id = (self.supply_drops.len() as u32) + 1;
+        self.supply_drops.push(SupplyDrop {
+            id,
+            pos: [ox.clamp(-240.0, 240.0), 68.0, oz.clamp(-240.0, 240.0)],
+            landed: false,
+        });
+        self.push_toast("🪂 GOLDEN SUPPLY DROP INCOMING!");
+    }
+
+    pub fn spawn_crabzilla(&mut self) {
+        let x = self.player_pos[0] + 18.0;
+        let z = self.player_pos[2] + 14.0;
+        let y = self.terrain_height(x, z).max(0.2);
+        let id = (self.entities.len() as u32) + 900;
+        self.entities.push(Entity {
+            id,
+            kind: EntityKind::MegaCrabzilla,
+            pos: [x, y, z],
+            vel: [0.0; 3],
+            hp: 420.0,
+            max_hp: 420.0,
+            hostile: true,
+            ai_timer: 0.4,
+            attack_cd: 0.8,
+            funny_state: 2,
+        });
+        self.push_toast("👑 MEGA CRABZILLA HAS AWOKEN!!");
+    }
+
+    pub fn launch_firework(&mut self, max_particles: usize) {
+        let x = self.player_pos[0] + self.player_yaw.sin() * 8.0;
+        let z = self.player_pos[2] - self.player_yaw.cos() * 8.0;
+        let burst = [x, self.player_pos[1] + 14.0, z];
+        let colors = [
+            [1.0, 0.25, 0.55],
+            [0.25, 0.95, 1.0],
+            [1.0, 0.88, 0.18],
+            [0.55, 1.0, 0.30],
+        ];
+        for c in colors {
+            self.spawn_particles(burst, c, 9, 10.5, max_particles);
+        }
+        self.push_toast("🎆 PARTY FIREWORKS!");
     }
 
     pub fn resolve_player_collisions(&self, pos: &mut [f32; 3], prev_y: f32) -> f32 {
@@ -776,7 +865,9 @@ impl WorldState {
     }
 
     pub fn is_crab_rave_active(&self) -> bool {
-        self.active_emote == 3 || self.boombox_timer > 0.0
+        self.active_emote == 3
+            || self.boombox_timer > 0.0
+            || self.buildings.iter().any(|b| b.item_key.contains("tiki_disco"))
     }
 
     pub fn fishing_action(&mut self, registry: &ItemRegistry, max_particles: usize) -> String {
@@ -885,10 +976,60 @@ impl WorldState {
             self.boombox_timer = (self.boombox_timer - dt).max(0.0);
         }
 
-        // Survival stats
+        // Survival stats + Campfire / Tiki Disco healing aura
         self.player_hunger = (self.player_hunger - dt * 0.16).max(0.0);
         if self.player_hunger <= 0.0 {
             self.player_hp = (self.player_hp - dt * 1.4).max(0.0);
+        }
+        let near_heal = self.buildings.iter().any(|b| {
+            (b.is_campfire || b.item_key.contains("tiki_disco"))
+                && (b.pos[0] - self.player_pos[0]).powi(2) + (b.pos[2] - self.player_pos[2]).powi(2) < 100.0
+        });
+        if near_heal && self.player_hp < 100.0 {
+            self.player_hp = (self.player_hp + dt * 4.5).min(100.0);
+        }
+
+        // Killstreak combo timer
+        if self.combo_timer > 0.0 {
+            self.combo_timer -= dt;
+            if self.combo_timer <= 0.0 {
+                self.kill_combo = 0;
+            }
+        }
+
+        // Parachuting Golden Supply Drops!
+        self.supply_timer -= dt;
+        if self.supply_timer <= 0.0 && self.supply_drops.len() < 3 {
+            self.spawn_supply_drop();
+            self.supply_timer = 58.0;
+        }
+        for sd in &mut self.supply_drops {
+            if !sd.landed {
+                sd.pos[1] -= 9.5 * dt;
+                let th = Self::base_terrain_height(self.seed, sd.pos[0], sd.pos[2]).max(0.2);
+                if sd.pos[1] <= th + 0.6 {
+                    sd.pos[1] = th + 0.6;
+                    sd.landed = true;
+                }
+            }
+        }
+
+        // Northern Volcano periodic lava meteor eruptions!
+        self.volcano_timer -= dt;
+        if self.volcano_timer <= 0.0 {
+            self.volcano_timer = if self.weather == Weather::Clear { 18.0 } else { 5.5 };
+            let vx = (self.rng_next() - 0.5) * 32.0;
+            let vy = 24.0 + self.rng_next() * 12.0;
+            let vz = (self.rng_next() - 0.5) * 32.0;
+            self.projectiles.push(Projectile {
+                pos: [0.0, 38.0, -135.0],
+                vel: [vx, vy, vz],
+                damage: 45.0,
+                from_player: false,
+                explosive: true,
+                life: 4.5,
+                col: [1.0, 0.32, 0.05],
+            });
         }
 
         // Fishing timer
@@ -1337,6 +1478,19 @@ impl WorldState {
                 add("fuel", 1);
                 add("raw_islanderration", 1);
             }
+            EntityKind::MegaCrabzilla => {
+                add("relic_shard", 8);
+                add("titanium", 12);
+                add("electronics", 8);
+                add("fuel", 8);
+                add("raw_crab", 10);
+                self.push_toast("🏆 CRABZILLA DEFEATED! HUGE TITANIUM JACKPOT!");
+            }
+        }
+        self.kill_combo += 1;
+        self.combo_timer = 8.0;
+        if self.kill_combo >= 2 {
+            self.push_toast(format!("🔥 {}× KILLSTREAK!", self.kill_combo));
         }
     }
 

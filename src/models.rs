@@ -1,7 +1,7 @@
 use crate::renderer::Renderer;
 use crate::world::{
-    Canoe, Entity, EntityKind, PlacedBuilding, ResourceKind, ResourceNode, Vehicle, VehicleKind,
-    WorldState,
+    Canoe, Entity, EntityKind, PlacedBuilding, ResourceKind, ResourceNode, SupplyDrop, Vehicle,
+    VehicleKind, WorldState,
 };
 
 #[inline]
@@ -322,6 +322,7 @@ pub fn draw_entity(r: &mut Renderer, e: &Entity, time_sec: f32) {
         EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => {
             draw_islander(r, e, yaw, gait)
         }
+        EntityKind::MegaCrabzilla => draw_crabzilla(r, e, yaw, gait, time_sec),
     }
 
     if e.pos[1] > -0.15 {
@@ -416,6 +417,58 @@ fn draw_crab(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32, time_sec: f32) {
             r.push_tapered_limb(l0, l1, 0.035, 0.028, 4, shell, 15, 3.0, 0.9, 0.0);
             r.push_tapered_limb(l1, l2, 0.028, 0.015, 4, belly, 15, 3.0, 0.85, 0.0);
         }
+    }
+}
+
+fn draw_crabzilla(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32, time_sec: f32) {
+    let p = e.pos;
+    let shell = [0.96, 0.14, 0.10];
+    let gold = [1.0, 0.84, 0.14];
+    let y = p[1] + 0.85;
+    // Massive 3.4x Boss Carapace + Royal Golden Crown!
+    r.push_ellipsoid([p[0], y, p[2]], [1.65, 0.72, 1.25], yaw, 0.0, 0.0, 10, 6, shell, 15, 3.0, 1.0, 0.12);
+    r.push_tapered_limb([p[0], y + 0.65, p[2]], [p[0], y + 1.35, p[2]], 0.52, 0.68, 6, gold, 8, 7.0, 1.0, 1.4);
+    for side in [-1.0f32, 1.0] {
+        // Glowing boss eyes
+        let s0 = xf([p[0], y + 0.35, p[2]], yaw, [side * 0.45, 0.0, 0.85]);
+        let s1 = xf([p[0], y + 1.05, p[2]], yaw, [side * 0.58, 0.0, 1.05]);
+        r.push_tapered_limb(s0, s1, 0.09, 0.08, 5, shell, 15, 3.0, 1.0, 0.0);
+        r.push_ellipsoid(s1, [0.16, 0.16, 0.16], yaw, 0.0, 0.0, 5, 4, [1.0, 0.92, 0.15], 15, 7.0, 1.0, 2.2);
+        // Giant snapping boss claws!
+        let lift = 1.1 + (time_sec * 8.0 + side).sin().abs() * 0.65;
+        let sh = xf([p[0], y, p[2]], yaw, [side * 1.15, 0.0, 0.75]);
+        let claw = xf([p[0], y + lift, p[2]], yaw, [side * 1.75, 0.0, 1.95]);
+        r.push_tapered_limb(sh, claw, 0.24, 0.32, 6, shell, 15, 3.0, 1.0, 0.0);
+        r.push_ellipsoid(claw, [0.46, 0.36, 0.64], yaw + side * 0.35, 0.0, 0.0, 7, 5, [1.0, 0.24, 0.12], 15, 3.0, 1.0, 0.2);
+        // Heavy armored legs
+        for k in 0..3 {
+            let z_off = 0.25 - (k as f32) * 0.48;
+            let wave = (gait + (k as f32) * 1.3 + side).sin() * 0.26;
+            r.push_tapered_limb(
+                xf([p[0], y - 0.1, p[2]], yaw, [side * 1.35, 0.0, z_off]),
+                xf([p[0], p[1] + 0.05, p[2]], yaw, [side * 2.45, 0.0, z_off + wave]),
+                0.15, 0.08, 5, shell, 15, 3.0, 0.9, 0.0,
+            );
+        }
+    }
+}
+
+pub fn draw_supply_drop(r: &mut Renderer, sd: &SupplyDrop, time_sec: f32) {
+    let p = sd.pos;
+    // Golden reinforced supply crate
+    r.push_box_mat(p, [0.75, 0.65, 0.75], [0.95, 0.74, 0.16], 8, 4.0, 1.0, 0.25);
+    r.push_box_mat([p[0], p[1] + 0.68, p[2]], [0.42, 0.08, 0.42], [1.0, 0.92, 0.35], 15, 7.0, 1.0, 2.0);
+    if !sd.landed {
+        // Billowing Parachute canopy + cords!
+        let sway = (time_sec * 2.5).sin() * 0.25;
+        let ch = [p[0] + sway, p[1] + 4.4, p[2]];
+        r.push_ellipsoid(ch, [2.1, 0.85, 2.1], 0.0, 0.0, sway * 0.15, 9, 5, [0.98, 0.32, 0.22], 15, 2.0, 1.0, 0.0);
+        for (cx, cz) in [(-1.4, -1.4), (1.4, -1.4), (-1.4, 1.4), (1.4, 1.4)] {
+            r.push_tapered_limb([p[0] + cx * 0.35, p[1] + 0.6, p[2] + cz * 0.35], [ch[0] + cx, ch[1] - 0.2, ch[2] + cz], 0.025, 0.025, 4, [0.92, 0.92, 0.92], 15, 2.0, 1.0, 0.0);
+        }
+    } else {
+        // Tall glowing golden beacon flare pillar so you can spot it across the 10x island!
+        r.push_tapered_limb([p[0], p[1] + 0.7, p[2]], [p[0], p[1] + 28.0, p[2]], 0.22, 0.06, 6, [1.0, 0.82, 0.18], 15, 7.0, 1.0, 2.4);
     }
 }
 
@@ -762,6 +815,25 @@ pub fn draw_building(r: &mut Renderer, b: &PlacedBuilding, time_sec: f32) {
         r.push_ellipsoid([p[0], p[1] + 3.85, p[2]], [1.35, 0.85, 0.22], dyaw, 0.25, 0.0, 9, 5, [0.84, 0.88, 0.92], 8, 4.0, 1.0, 0.0);
         let blink = if (time_sec * 4.0).sin() > 0.0 { 2.6 } else { 0.3 };
         r.push_ellipsoid([p[0], p[1] + 4.85, p[2]], [0.14, 0.14, 0.14], 0.0, 0.0, 0.0, 5, 4, [1.0, 0.18, 0.18], 15, 7.0, 1.0, blink);
+    } else if b.item_key.contains("jump_pad") {
+        // 🚀 Volcanic Bounce Pad with pulsing neon-cyan HDR launch ring!
+        let pulse = 1.6 + (time_sec * 8.0).sin().abs() * 1.2;
+        r.push_box_mat(xf(p, b.yaw, [0.0, 0.16, 0.0]), [1.35, 0.16, 1.35], [0.24, 0.28, 0.34], 8, 4.0, 0.95, 0.0);
+        r.push_ellipsoid(xf(p, b.yaw, [0.0, 0.34, 0.0]), [1.05, 0.10, 1.05], b.yaw, 0.0, 0.0, 10, 4, [0.16, 0.96, 1.0], 15, 7.0, 1.0, pulse);
+    } else if b.item_key.contains("tiki_disco") {
+        // 🪩 Tiki Disco Totem — rainbow pulsing HDR laser crystal!
+        let r_c = 0.55 + 0.45 * (time_sec * 4.5).sin();
+        let g_c = 0.55 + 0.45 * (time_sec * 4.5 + 2.09).sin();
+        let b_c = 0.55 + 0.45 * (time_sec * 4.5 + 4.18).sin();
+        r.push_box_mat([p[0], p[1] + 1.25, p[2]], [0.68, 1.25, 0.68], [0.42, 0.30, 0.22], 6, 2.0, 0.95, 0.1);
+        r.push_ellipsoid([p[0], p[1] + 3.0, p[2]], [0.62, 0.62, 0.62], time_sec * 3.0, time_sec * 1.4, 0.0, 8, 6, [r_c, g_c, b_c], 15, 7.0, 1.0, 2.6);
+        r.push_tapered_limb([p[0], p[1] + 3.4, p[2]], [p[0], p[1] + 18.0, p[2]], 0.18, 0.04, 6, [r_c, g_c, b_c], 15, 7.0, 1.0, 2.2);
+    } else if b.item_key.contains("cannon") {
+        // 💣 Pirate Coconut Mortar on heavy timber carriage!
+        r.push_oriented_box_mat(xf(p, b.yaw, [0.0, 0.35, 0.0]), [0.72, 0.32, 0.95], b.yaw, 0.0, 0.0, [0.48, 0.30, 0.14], 7, 2.0, 0.9, 0.0);
+        let b0 = xf(p, b.yaw, [0.0, 0.65, 0.45]);
+        let b1 = xf(p, b.yaw, [0.0, 1.35, -1.25]);
+        r.push_tapered_limb(b0, b1, 0.34, 0.24, 8, [0.22, 0.24, 0.28], 8, 4.0, 1.0, 0.0);
     } else if b.item_key.contains("pier") || b.item_key.contains("dock") {
         // Walkable Wooden Pier / Dock on heavy timber stilts + mooring bollards!
         let plank = [0.64, 0.44, 0.24];

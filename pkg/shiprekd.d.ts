@@ -5,6 +5,8 @@ export function api_craft_recipe(recipe_id: number): boolean;
 
 export function api_cycle_build_part(): string;
 
+export function api_demolish_building(): void;
+
 export function api_fish_action(): string;
 
 export function api_get_craftables(search: string, category: string): string;
@@ -19,7 +21,11 @@ export function api_pin_recipe(recipe_id: number): void;
 
 export function api_remove_peer(name: string): void;
 
+export function api_rotate_build(): void;
+
 export function api_save_world_json(): string;
+
+export function api_select_build_part(key: string): void;
 
 export function api_set_graphics(preset: string, jitter: boolean): void;
 
@@ -30,6 +36,8 @@ export function api_start_game(world_id: string, skip_cutscene: boolean): void;
 export function api_toggle_build_snap(): boolean;
 
 export function api_touch_input(mx: number, my: number, ldx: number, ldy: number, jump: boolean, atk: boolean, interact: boolean, build: boolean, throttle: number): void;
+
+export function api_trigger_chaos(kind: string): void;
 
 export function api_trigger_emote(emote_id: number): void;
 
@@ -45,6 +53,7 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly api_craft_recipe: (a: number) => number;
     readonly api_cycle_build_part: () => [number, number];
+    readonly api_demolish_building: () => void;
     readonly api_fish_action: () => [number, number];
     readonly api_get_craftables: (a: number, b: number, c: number, d: number) => [number, number];
     readonly api_get_inventory: () => [number, number];
@@ -52,19 +61,22 @@ export interface InitOutput {
     readonly api_load_world_json: (a: number, b: number) => number;
     readonly api_pin_recipe: (a: number) => void;
     readonly api_remove_peer: (a: number, b: number) => void;
+    readonly api_rotate_build: () => void;
     readonly api_save_world_json: () => [number, number];
+    readonly api_select_build_part: (a: number, b: number) => void;
     readonly api_set_graphics: (a: number, b: number, c: number) => void;
     readonly api_set_pipeline_flags: (a: number, b: number, c: number) => void;
     readonly api_start_game: (a: number, b: number, c: number) => void;
     readonly api_toggle_build_snap: () => number;
     readonly api_touch_input: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly api_trigger_chaos: (a: number, b: number) => void;
     readonly api_trigger_emote: (a: number) => void;
     readonly api_update_peer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly api_use_item: (a: number) => [number, number];
     readonly start: () => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___f64______true_: (a: number, b: number, c: number) => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__21: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__25: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke_______true_: (a: number, b: number) => void;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;

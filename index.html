@@ -158,13 +158,34 @@
     </div>
   </div>
 
-  <div id="emote-bar">
-    <button class="ebtn" data-em="1">1 🕺</button>
-    <button class="ebtn" data-em="2">2 👋</button>
-    <button class="ebtn" data-em="3">3 🦀 Rave</button>
-    <button class="ebtn" data-em="4">4 🎸</button>
-    <button class="ebtn" data-em="5">5 🤸</button>
-    <button class="ebtn" id="btn-fish">R 🎣 Fish</button>
+  <div style="display:flex;flex-direction:column;gap:6px;align-items:center;">
+    <div id="build-bar" class="hidden" style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;background:rgba(7,19,33,.84);border:1px solid #ffd43b;padding:5px 8px;border-radius:8px;">
+      <button class="ebtn" data-bp="build_thatch_foundation">🛖 Hut</button>
+      <button class="ebtn" data-bp="build_wood_wall">🪵 Wall</button>
+      <button class="ebtn" data-bp="build_wood_pier">⚓ Pier</button>
+      <button class="ebtn" data-bp="build_wood_deer_blind">🦌 Blind</button>
+      <button class="ebtn" data-bp="build_thatch_campfire">🔥 Fire</button>
+      <button class="ebtn" data-bp="build_bunker_wall">🧱 Bunker</button>
+      <button class="ebtn" data-bp="build_metal_auto_turret">🤖 Turret</button>
+      <button class="ebtn" data-bp="build_metal_radar_tower">📡 Radar</button>
+      <button class="ebtn" data-bp="build_tech_jump_pad">🚀 Bounce</button>
+      <button class="ebtn" data-bp="build_tech_cannon">💣 Mortar</button>
+      <button class="ebtn" data-bp="build_tech_tiki_disco">🪩 Disco</button>
+      <button class="ebtn" id="btn-b-rot" style="color:#74c0fc;">↻ Rot(Q)</button>
+      <button class="ebtn" id="btn-b-snap" style="color:#8ce99a;">🧲 Snap(G)</button>
+      <button class="ebtn" id="btn-b-del" style="color:#ff8787;">💥 Del(X)</button>
+    </div>
+    <div id="emote-bar">
+      <button class="ebtn" data-em="1">1 🕺</button>
+      <button class="ebtn" data-em="2">2 👋</button>
+      <button class="ebtn" data-em="3">3 🦀 Rave</button>
+      <button class="ebtn" data-em="4">4 🎸</button>
+      <button class="ebtn" data-em="5">5 🤸</button>
+      <button class="ebtn" id="btn-fw">6 🎆</button>
+      <button class="ebtn" id="btn-fish">R 🎣 Fish</button>
+      <button class="ebtn" id="btn-drop" style="color:#ffe066;">🪂 Drop</button>
+      <button class="ebtn" id="btn-boss" style="color:#ff8787;">👑 Crabzilla</button>
+    </div>
   </div>
 </div>
 
@@ -251,6 +272,7 @@
     api_start_game, api_set_graphics, api_set_pipeline_flags, api_get_craftables,
     api_craft_recipe, api_pin_recipe, api_get_inventory,
     api_use_item, api_toggle_build_snap, api_cycle_build_part,
+    api_select_build_part, api_rotate_build, api_demolish_building, api_trigger_chaos,
     api_trigger_emote, api_fish_action, api_save_world_json,
     api_load_world_json, api_update_peer, api_remove_peer,
     api_get_local_sync_state, api_touch_input
@@ -321,6 +343,7 @@
 
     const bEl = document.getElementById("hud-build");
     bEl.classList.toggle("hidden", !s.build_mode);
+    document.getElementById("build-bar").classList.toggle("hidden", !s.build_mode);
     if (s.build_mode) bEl.textContent = `🔨 ${s.build_part.replace("build_","")} [${s.build_snap ? "SNAP" : "FREE"}]`;
 
     const pinCard = document.getElementById("pinned-card");
@@ -604,6 +627,15 @@
   document.querySelectorAll("#emote-bar .ebtn[data-em]").forEach(btn => {
     btn.onclick = () => api_trigger_emote(Number(btn.dataset.em));
   });
+  document.querySelectorAll("#build-bar .ebtn[data-bp]").forEach(btn => {
+    btn.onclick = () => api_select_build_part(btn.dataset.bp);
+  });
+  document.getElementById("btn-b-rot").onclick = () => api_rotate_build();
+  document.getElementById("btn-b-snap").onclick = () => showToast(api_toggle_build_snap() ? "Snap ON" : "Free Angle");
+  document.getElementById("btn-b-del").onclick = () => api_demolish_building();
+  document.getElementById("btn-fw").onclick = () => api_trigger_chaos("firework");
+  document.getElementById("btn-drop").onclick = () => api_trigger_chaos("supply_drop");
+  document.getElementById("btn-boss").onclick = () => api_trigger_chaos("crabzilla");
   document.getElementById("btn-fish").onclick = () => api_fish_action();
 
   window.addEventListener("keydown", (e) => {
@@ -687,6 +719,7 @@
 
   document.getElementById("tb-atk").ontouchstart = (e) => { e.preventDefault(); pushTouch(0, 0, false, true, false); };
   document.getElementById("tb-jump").ontouchstart = (e) => { e.preventDefault(); pushTouch(0, 0, true, false, false); };
+  document.getElementById("tb-jump").ontouchend = () => { pushTouch(0, 0, false, false, false); };
   document.getElementById("tb-use").ontouchstart = (e) => { e.preventDefault(); pushTouch(0, 0, false, false, true); };
   document.getElementById("tb-build").ontouchstart = (e) => {
     e.preventDefault(); buildOn = !buildOn; e.currentTarget.classList.toggle("active", buildOn); pushTouch();
