@@ -57,8 +57,17 @@
   #toasts { position: fixed; top: 62px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 40; align-items: center; }
   .toast { background: rgba(10,22,40,.9); border: 1px solid #ffd43b; padding: 5px 12px; border-radius: 999px; font-size: .78rem; font-weight: 800; box-shadow: 0 4px 12px rgba(0,0,0,.45); }
 
-  #emote-bar { display: flex; gap: 5px; justify-content: center; pointer-events: auto; }
-  .ebtn { padding: 5px 9px; font-size: .72rem; background: rgba(10,22,40,.82); color: #ffd43b; border: 1px solid rgba(255,212,59,.5); border-radius: 6px; font-weight: 800; cursor: pointer; }
+  #emote-bar { display: flex; gap: 5px; justify-content: center; pointer-events: auto; flex-wrap: wrap; }
+  .ebtn { padding: 5px 9px; font-size: .72rem; background: rgba(10,22,40,.84); color: #ffd43b; border: 1px solid rgba(255,212,59,.45); border-radius: 6px; font-weight: 800; cursor: pointer; }
+  /* Minecraft-style 9-slot Hotbar */
+  #mc-hotbar { display: flex; gap: 3px; background: rgba(12, 16, 22, 0.88); border: 2px solid #495057; padding: 4px; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.6); pointer-events: auto; }
+  .hb-slot { position: relative; width: 52px; height: 52px; background: rgba(42, 48, 56, 0.88); border: 2px solid #6c757d; box-shadow: inset 2px 2px 0 rgba(0,0,0,.45), inset -2px -2px 0 rgba(255,255,255,.12); border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; color: #fff; font-weight: 800; transition: transform .06s; touch-action: manipulation; }
+  .hb-slot:active { transform: scale(0.92); }
+  .hb-slot.active { border-color: #ffe066; background: rgba(255, 212, 59, 0.24); box-shadow: 0 0 0 2px #fff, 0 0 12px rgba(255,212,59,.55); transform: translateY(-2px); z-index: 2; }
+  .hb-num { position: absolute; left: 3px; top: 1px; font-size: .58rem; color: #adb5bd; font-weight: 900; }
+  .hb-ico { font-size: 1.25rem; line-height: 1.1; }
+  .hb-lbl { font-size: .55rem; letter-spacing: .2px; color: #f8f9fa; text-transform: uppercase; margin-top: 1px; }
+  @media (max-width: 640px) { .hb-slot { width: 40px; height: 42px; } .hb-ico { font-size: 1.05rem; } .hb-lbl { display: none; } }
 
   /* Modals */
   .modal { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 50; }
@@ -165,31 +174,38 @@
     </div>
   </div>
 
-  <div style="display:flex;flex-direction:column;gap:6px;align-items:center;">
-    <div id="build-bar" class="hidden" style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;background:rgba(7,19,33,.88);border:2px solid #ffd43b;padding:6px 10px;border-radius:10px;">
-      <span style="font-size:.72rem;font-weight:900;color:#8ce99a;align-self:center;margin-right:4px;">TAP/CLICK TO PLACE:</span>
-      <button class="ebtn" data-bp="build_thatch_foundation">🛖 Hut</button>
-      <button class="ebtn" data-bp="build_wood_wall">🪵 Wall</button>
-      <button class="ebtn" data-bp="build_wood_pier">⚓ Pier</button>
-      <button class="ebtn" data-bp="build_wood_deer_blind">🦌 Tower</button>
-      <button class="ebtn" data-bp="build_thatch_campfire">🔥 Fire</button>
-      <button class="ebtn" data-bp="build_tech_jump_pad">🚀 Jump</button>
-      <button class="ebtn" data-bp="build_metal_auto_turret">🤖 Turret</button>
+  <div style="display:flex;flex-direction:column;gap:5px;align-items:center;">
+    <div id="build-bar" class="hidden" style="display:flex;gap:5px;flex-wrap:wrap;justify-content:center;background:rgba(7,19,33,.9);border:2px solid #8ce99a;padding:5px 9px;border-radius:8px;">
+      <span style="font-size:.7rem;font-weight:900;color:#8ce99a;align-self:center;">BUILD MODE</span>
       <button class="ebtn" data-bp="build_tech_cannon">💣 Mortar</button>
       <button class="ebtn" data-bp="build_tech_tiki_disco">🪩 Disco</button>
-      <button class="ebtn" id="btn-b-rot" style="color:#74c0fc;">↻</button>
-      <button class="ebtn" id="btn-b-del" style="color:#ff8787;">💥 Del</button>
+      <button class="ebtn" id="btn-b-rot" style="color:#74c0fc;">↻ Rot(Q)</button>
+      <button class="ebtn" id="btn-b-del" style="color:#ff8787;">💥 Del(X)</button>
+      <button class="ebtn" id="btn-b-exit" style="background:#fa5252;color:#fff;border-color:#fff;">✕ Exit Build</button>
     </div>
-    <div id="emote-bar">
-      <button class="ebtn" data-em="1">1 🕺</button>
-      <button class="ebtn" data-em="2">2 👋</button>
-      <button class="ebtn" data-em="3">3 🦀 Rave</button>
-      <button class="ebtn" data-em="4">4 🎸</button>
-      <button class="ebtn" data-em="5">5 🤸</button>
-      <button class="ebtn" id="btn-fw">6 🎆</button>
-      <button class="ebtn" id="btn-fish">R 🎣 Fish</button>
+    <div id="emote-bar" class="hidden">
+      <button class="ebtn" data-em="1">🕺 Dance</button>
+      <button class="ebtn" data-em="2">👋 Wave</button>
+      <button class="ebtn" data-em="3">🦀 Rave</button>
+      <button class="ebtn" data-em="4">🎸 Guitar</button>
+      <button class="ebtn" data-em="5">🤸 Flip</button>
+      <button class="ebtn" id="btn-fw">🎆 Firework</button>
       <button class="ebtn" id="btn-drop" style="color:#ffe066;">🪂 Drop</button>
       <button class="ebtn" id="btn-boss" style="color:#ff8787;">👑 Crabzilla</button>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;pointer-events:auto;">
+      <div id="mc-hotbar">
+        <button class="hb-slot active" data-slot="0"><span class="hb-num">1</span><span class="hb-ico">🪓</span><span class="hb-lbl">Axe</span></button>
+        <button class="hb-slot" data-slot="1"><span class="hb-num">2</span><span class="hb-ico">🎣</span><span class="hb-lbl">Fish</span></button>
+        <button class="hb-slot" data-slot="2" data-bp="build_thatch_foundation"><span class="hb-num">3</span><span class="hb-ico">🛖</span><span class="hb-lbl">Hut</span></button>
+        <button class="hb-slot" data-slot="3" data-bp="build_wood_wall"><span class="hb-num">4</span><span class="hb-ico">🪵</span><span class="hb-lbl">Wall</span></button>
+        <button class="hb-slot" data-slot="4" data-bp="build_wood_pier"><span class="hb-num">5</span><span class="hb-ico">⚓</span><span class="hb-lbl">Pier</span></button>
+        <button class="hb-slot" data-slot="5" data-bp="build_wood_deer_blind"><span class="hb-num">6</span><span class="hb-ico">🦌</span><span class="hb-lbl">Tower</span></button>
+        <button class="hb-slot" data-slot="6" data-bp="build_thatch_campfire"><span class="hb-num">7</span><span class="hb-ico">🔥</span><span class="hb-lbl">Fire</span></button>
+        <button class="hb-slot" data-slot="7" data-bp="build_tech_jump_pad"><span class="hb-num">8</span><span class="hb-ico">🚀</span><span class="hb-lbl">Jump</span></button>
+        <button class="hb-slot" data-slot="8" data-bp="build_metal_auto_turret"><span class="hb-num">9</span><span class="hb-ico">🤖</span><span class="hb-lbl">Turret</span></button>
+      </div>
+      <button class="ebtn" id="btn-toggle-extras" title="Emotes & Events" style="height:52px;padding:0 10px;font-size:1.1rem;">😀</button>
     </div>
   </div>
 </div>
@@ -285,7 +301,7 @@
     api_start_game, api_set_graphics, api_set_pipeline_flags, api_get_craftables,
     api_craft_recipe, api_pin_recipe, api_get_inventory,
     api_use_item, api_toggle_build_snap, api_cycle_build_part,
-    api_select_build_part, api_rotate_build, api_demolish_building, api_trigger_chaos,
+    api_select_build_part, api_set_build_mode, api_rotate_build, api_demolish_building, api_trigger_chaos,
     api_respawn, api_load_meshes_bin,
     api_trigger_emote, api_fish_action, api_save_world_json,
     api_load_world_json, api_update_peer, api_remove_peer,
@@ -373,7 +389,11 @@
     const bEl = document.getElementById("hud-build");
     bEl.classList.toggle("hidden", !s.build_mode);
     document.getElementById("build-bar").classList.toggle("hidden", !s.build_mode);
+    document.getElementById("tb-build")?.classList.toggle("active", !!s.build_mode);
+    document.getElementById("tb-atk").textContent = s.build_mode ? "PLACE" : "ATK";
+    buildOn = !!s.build_mode;
     if (s.build_mode) bEl.textContent = `🔨 ${s.build_part.replace("build_","")} [${s.build_snap ? "SNAP" : "FREE"}]`;
+    syncHotbarUI(s.build_mode, s.build_part);
 
     const pinCard = document.getElementById("pinned-card");
     if (s.pinned) {
@@ -663,6 +683,40 @@
   document.getElementById("btn-save-now").onclick = () => saveWorld();
   document.getElementById("btn-to-lobby").onclick = () => { saveWorld(); location.reload(); };
 
+  let activeSlot = 0;
+  function syncHotbarUI(buildMode, buildPart) {
+    document.querySelectorAll("#mc-hotbar .hb-slot").forEach((el) => {
+      const idx = Number(el.dataset.slot);
+      const bp = el.dataset.bp;
+      const isAct = buildMode ? (bp === buildPart) : (idx === activeSlot && !bp);
+      el.classList.toggle("active", isAct);
+    });
+  }
+  function selectHotbarSlot(slotIdx) {
+    const el = document.querySelector(`#mc-hotbar .hb-slot[data-slot="${slotIdx}"]`);
+    if (!el) return;
+    const bp = el.dataset.bp;
+    if (bp) {
+      activeSlot = slotIdx;
+      api_select_build_part(bp);
+    } else {
+      activeSlot = slotIdx;
+      api_set_build_mode(false); // Guaranteed instant exit from Build Mode!
+      if (slotIdx === 1) api_fish_action();
+    }
+    syncHotbarUI(!!bp && buildOn, bp || "");
+  }
+  document.querySelectorAll("#mc-hotbar .hb-slot").forEach((el) => {
+    el.onclick = (e) => { e.stopPropagation(); selectHotbarSlot(Number(el.dataset.slot)); };
+  });
+  document.getElementById("btn-toggle-extras").onclick = () => {
+    document.getElementById("emote-bar").classList.toggle("hidden");
+  };
+  document.getElementById("btn-b-exit").onclick = () => {
+    activeSlot = 0;
+    api_set_build_mode(false);
+    syncHotbarUI(false, "");
+  };
   document.querySelectorAll("#emote-bar .ebtn[data-em]").forEach(btn => {
     btn.onclick = () => api_trigger_emote(Number(btn.dataset.em));
   });
@@ -675,17 +729,21 @@
   document.getElementById("btn-fw").onclick = () => api_trigger_chaos("firework");
   document.getElementById("btn-drop").onclick = () => api_trigger_chaos("supply_drop");
   document.getElementById("btn-boss").onclick = () => api_trigger_chaos("crabzilla");
-  document.getElementById("btn-fish").onclick = () => api_fish_action();
 
   window.addEventListener("keydown", (e) => {
     if (!playing) return;
+    if (e.key >= "1" && e.key <= "9") { selectHotbarSlot(Number(e.key) - 1); return; }
     if (e.key === "Tab") { e.preventDefault(); document.getElementById("craft-modal").classList.toggle("hidden"); refreshCraft(); }
     if (e.key === "i" || e.key === "I") { document.getElementById("inv-modal").classList.toggle("hidden"); refreshInv(); }
     if (e.key === "Escape") {
+      if (buildOn) { activeSlot = 0; api_set_build_mode(false); return; }
       document.getElementById("craft-modal").classList.add("hidden");
       document.getElementById("inv-modal").classList.add("hidden");
       document.getElementById("settings-modal").classList.toggle("hidden");
     }
+  });
+  window.addEventListener("contextmenu", (e) => {
+    if (playing && buildOn) { e.preventDefault(); activeSlot = 0; api_set_build_mode(false); }
   });
 
   // --- Prevent iPad Safari double-tap & pinch zoom ---
@@ -761,9 +819,10 @@
   document.getElementById("tb-jump").ontouchend = () => { pushTouch(0, 0, false, false, false); };
   document.getElementById("tb-use").ontouchstart = (e) => { e.preventDefault(); pushTouch(0, 0, false, false, true); };
   document.getElementById("tb-build").ontouchstart = (e) => {
-    e.preventDefault(); buildOn = !buildOn; e.currentTarget.classList.toggle("active", buildOn);
-    document.getElementById("tb-atk").textContent = buildOn ? "PLACE" : "ATK";
-    pushTouch();
+    e.preventDefault();
+    const next = !buildOn;
+    activeSlot = next ? 2 : 0;
+    api_set_build_mode(next);
   };
   document.getElementById("tb-craft").ontouchstart = (e) => { e.preventDefault(); document.getElementById("craft-modal").classList.remove("hidden"); refreshCraft(); };
   document.getElementById("tb-emote").ontouchstart = (e) => { e.preventDefault(); api_trigger_emote(3); };

@@ -1509,12 +1509,27 @@ pub fn api_cycle_build_part() -> String {
 }
 
 #[wasm_bindgen]
+pub fn api_set_build_mode(enabled: bool) {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            let mut eng = rc.borrow_mut();
+            eng.input.build_mode = enabled;
+            eng.emit_hud();
+        }
+    });
+}
+
+#[wasm_bindgen]
 pub fn api_select_build_part(key: &str) {
     ENGINE.with(|e| {
         if let Some(rc) = e.borrow().as_ref() {
             let mut eng = rc.borrow_mut();
-            eng.input.selected_build_key = key.to_string();
-            eng.input.build_mode = true;
+            if eng.input.build_mode && eng.input.selected_build_key == key {
+                eng.input.build_mode = false;
+            } else {
+                eng.input.selected_build_key = key.to_string();
+                eng.input.build_mode = true;
+            }
             eng.emit_hud();
         }
     });
@@ -1690,7 +1705,7 @@ pub fn api_touch_input(
             eng.input.jump_held = jump;
             if atk { eng.input.attack_pressed = true; }
             if interact { eng.input.interact_pressed = true; }
-            eng.input.build_mode = build;
+            let _ = build; // authoritative build_mode managed by api_set_build_mode / api_select_build_part / B key
         }
     });
 }
@@ -1716,8 +1731,17 @@ fn attach_events(
             if code < 256 { eng.input.keys[code] = true; }
             if eng.mode != GameMode::Playing { return; }
             match code {
-                66 => eng.input.build_mode = !eng.input.build_mode, // B
-                71 => { eng.input.build_snap = !eng.input.build_snap; } // G snap toggle
+                66 => {
+                    eng.input.build_mode = !eng.input.build_mode;
+                    eng.emit_hud();
+                } // B
+                27 => {
+                    if eng.input.build_mode {
+                        eng.input.build_mode = false;
+                        eng.emit_hud();
+                    }
+                } // Esc cleanly exits build mode
+                71 => { eng.input.build_snap = !eng.input.build_snap; eng.emit_hud(); } // G snap toggle
                 81 => { eng.input.build_rot_offset += std::f32::consts::FRAC_PI_4; } // Q rotate build
                 88 => { if eng.input.build_mode { eng.demolish_targeted_building(); } } // X demolish
                 69 | 70 => eng.input.interact_pressed = true, // E / F
@@ -1726,15 +1750,6 @@ fn attach_events(
                     let max_p = eng.renderer.preset.max_particles();
                     eng.world.fishing_action(&eng.registry, max_p);
                 } // R fish
-                49 => eng.world.trigger_emote(1), // 1
-                50 => eng.world.trigger_emote(2), // 2
-                51 => eng.world.trigger_emote(3), // 3 Crab Rave
-                52 => eng.world.trigger_emote(4), // 4
-                53 => eng.world.trigger_emote(5), // 5
-                54 => {
-                    let max_p = eng.renderer.preset.max_particles();
-                    eng.world.launch_firework(max_p);
-                } // 6 Fireworks!
                 _ => {}
             }
         }
