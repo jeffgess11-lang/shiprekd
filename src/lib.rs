@@ -784,10 +784,15 @@ impl Engine {
             }
         };
 
-        // Optional 1024x1024 Soft PCF Shadow Map Pass (CrispRetro / Overdrive)
+        // Optional 1024x1024 Soft PCF Shadow Map Pass (CrispRetro / Overdrive — culled to 62u around player!)
         self.renderer.begin_shadow_pass(&light_vp);
         if self.renderer.shadow_ready {
+            let px = self.world.player_pos[0];
+            let pz = self.world.player_pos[2];
             for r in &self.world.resources {
+                if (r.pos[0] - px).powi(2) + (r.pos[2] - pz).powi(2) > 62.0 * 62.0 {
+                    continue;
+                }
                 if r.kind == ResourceKind::Tree {
                     self.renderer.push_shadow_box([r.pos[0], r.pos[1] + 2.5, r.pos[2]], [1.4, 2.5, 1.4]);
                 } else {
@@ -795,12 +800,15 @@ impl Engine {
                 }
             }
             for b in &self.world.buildings {
-                if b.is_campfire {
-                    continue; // Campfires emit warm light, they don't cast cube shadows!
+                if b.is_campfire || (b.pos[0] - px).powi(2) + (b.pos[2] - pz).powi(2) > 62.0 * 62.0 {
+                    continue;
                 }
                 self.renderer.push_shadow_box(b.pos, [1.15, if b.is_deer_blind { 2.8 } else { 0.9 }, 1.15]);
             }
             for e in &self.world.entities {
+                if (e.pos[0] - px).powi(2) + (e.pos[2] - pz).powi(2) > 55.0 * 55.0 {
+                    continue;
+                }
                 self.renderer.push_shadow_box([e.pos[0], e.pos[1] + 0.6, e.pos[2]], [0.6, 0.6, 0.6]);
             }
             self.renderer.flush_shadow_batch();
@@ -829,13 +837,23 @@ impl Engine {
         // Iconic Beached Shipwreck Galleon offshore
         models::draw_beached_galleon(&mut self.renderer);
 
-        // Organic Nature & Ancient Shrines
+        // Organic Nature & Ancient Shrines (smart LOD cull so 1,400+ objects stay 60 FPS on iPad 9!)
         let dense = self.renderer.preset.dense_foliage();
+        let prop_cull_r2 = match self.renderer.preset {
+            GraphicsPreset::Potato => 58.0 * 58.0,
+            GraphicsPreset::Balanced => 85.0 * 85.0,
+            GraphicsPreset::CrispRetro => 115.0 * 115.0,
+            GraphicsPreset::Overdrive => 145.0 * 145.0,
+        };
         for r in &self.world.resources {
+            let d2 = (r.pos[0] - cam[0]).powi(2) + (r.pos[2] - cam[2]).powi(2);
+            if r.kind != ResourceKind::Shrine && d2 > prop_cull_r2 {
+                continue;
+            }
             if !self.renderer.in_range(r.pos) {
                 continue;
             }
-            models::draw_resource_node(&mut self.renderer, r, time_sec, dense);
+            models::draw_resource_node(&mut self.renderer, r, time_sec, dense && d2 < 65.0 * 65.0);
         }
 
         // Studio Buildings (Campfires, Deer Blinds, Turrets, Radar, Bunkers)

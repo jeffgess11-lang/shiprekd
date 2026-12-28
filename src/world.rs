@@ -577,47 +577,61 @@ impl WorldState {
         }
 
         let mut rid = 10u32;
-        // Dense scenic palm trees & berries around the starter oasis
-        for _ in 0..38 {
-            let x = (Self::rng(&mut s) - 0.5) * 90.0;
-            let z = 128.0 + Self::rng(&mut s) * 62.0;
-            if (x - 2.0).abs() < 7.0 && (z - 172.0).abs() < 7.0 {
+        // Lush dense tropical palm grove, berry thickets, boulders & scrap around the starter oasis!
+        for _ in 0..95 {
+            let x = (Self::rng(&mut s) - 0.5) * 130.0;
+            let z = 115.0 + Self::rng(&mut s) * 78.0;
+            // Keep immediate camp clearing open around campfire, hut, deer blind & pier
+            if ((x - 2.0).abs() < 6.5 && (z - 172.0).abs() < 6.5)
+                || ((x + 9.0).abs() < 5.0 && (z - 166.0).abs() < 5.0)
+                || ((x + 2.0).abs() < 5.0 && (z - 158.0).abs() < 5.0)
+                || ((x - 12.0).abs() < 5.0 && z > 190.0)
+            {
                 continue;
             }
             let y = Self::base_terrain_height(self.seed, x, z);
-            if y < 0.4 { continue; }
+            if y < 0.35 {
+                continue;
+            }
             let r = Self::rng(&mut s);
-            let kind = if r < 0.62 {
+            let kind = if r < 0.56 {
                 ResourceKind::Tree
-            } else if r < 0.82 {
+            } else if r < 0.74 {
                 ResourceKind::BerryBush
-            } else {
+            } else if r < 0.88 {
                 ResourceKind::Rock
+            } else if r < 0.94 {
+                ResourceKind::ScrapPile
+            } else {
+                ResourceKind::IronNode
             };
             self.resources.push(ResourceNode { id: rid, kind, pos: [x, y, z], hp: 45.0, activated: false });
             rid += 1;
         }
 
-        // 320+ resources spread across the entire 10x island
-        for _ in 0..340 {
+        // 1,400+ resources distributed uniformly by area across the entire 10x island & atolls!
+        for _ in 0..1450 {
             let angle = Self::rng(&mut s) * std::f32::consts::TAU;
-            let dist = 16.0 + Self::rng(&mut s) * 265.0;
+            let dist = Self::rng(&mut s).sqrt() * 290.0;
             let x = angle.cos() * dist;
             let z = angle.sin() * dist;
+            if (x - 2.0).abs() < 12.0 && (z - 172.0).abs() < 12.0 {
+                continue;
+            }
             let y = Self::base_terrain_height(self.seed, x, z);
-            if y < 0.45 || y > 34.0 {
+            if y < 0.40 || y > 36.0 {
                 continue;
             }
             let r = Self::rng(&mut s);
-            let kind = if r < 0.48 {
+            let kind = if r < 0.52 {
                 ResourceKind::Tree
-            } else if r < 0.68 {
+            } else if r < 0.70 {
                 ResourceKind::Rock
-            } else if r < 0.80 {
+            } else if r < 0.83 {
                 ResourceKind::BerryBush
-            } else if r < 0.88 {
+            } else if r < 0.90 {
                 ResourceKind::IronNode
-            } else if r < 0.94 {
+            } else if r < 0.95 {
                 ResourceKind::CopperNode
             } else {
                 ResourceKind::ScrapPile
@@ -632,7 +646,7 @@ impl WorldState {
             rid += 1;
         }
 
-        // 72 Wildlife entities across the huge island + starter oasis
+        // 180 lively wildlife entities across all biomes + starter oasis!
         let kinds = [
             EntityKind::Boar,
             EntityKind::Crab,
@@ -643,25 +657,24 @@ impl WorldState {
             EntityKind::Shark,
             EntityKind::Fish,
         ];
-        for i in 0..72 {
+        for i in 0..180 {
             let kind = kinds[i % kinds.len()];
-            let (x, z) = if i < 16 {
-                // Keep lively wildlife near starter oasis!
-                let ox = (Self::rng(&mut s) - 0.5) * 65.0;
+            let (x, z) = if i < 32 {
+                let ox = (Self::rng(&mut s) - 0.5) * 95.0;
                 let oz = match kind {
-                    EntityKind::Shark => 218.0 + Self::rng(&mut s) * 18.0,
-                    EntityKind::Fish => 198.0 + Self::rng(&mut s) * 14.0,
-                    EntityKind::Crab => 182.0 + Self::rng(&mut s) * 12.0,
-                    _ => 136.0 + Self::rng(&mut s) * 44.0,
+                    EntityKind::Shark => 216.0 + Self::rng(&mut s) * 24.0,
+                    EntityKind::Fish => 196.0 + Self::rng(&mut s) * 18.0,
+                    EntityKind::Crab => 176.0 + Self::rng(&mut s) * 18.0,
+                    _ => 118.0 + Self::rng(&mut s) * 62.0,
                 };
                 (ox, oz)
             } else {
                 let angle = Self::rng(&mut s) * std::f32::consts::TAU;
                 let dist = match kind {
-                    EntityKind::Shark => 270.0 + Self::rng(&mut s) * 40.0,
-                    EntityKind::Fish => 245.0 + Self::rng(&mut s) * 20.0,
-                    EntityKind::Crab => 210.0 + Self::rng(&mut s) * 30.0,
-                    _ => 20.0 + Self::rng(&mut s) * 210.0,
+                    EntityKind::Shark => 265.0 + Self::rng(&mut s) * 45.0,
+                    EntityKind::Fish => 235.0 + Self::rng(&mut s) * 28.0,
+                    EntityKind::Crab => 195.0 + Self::rng(&mut s) * 40.0,
+                    _ => 14.0 + Self::rng(&mut s).sqrt() * 235.0,
                 };
                 (angle.cos() * dist, angle.sin() * dist)
             };
