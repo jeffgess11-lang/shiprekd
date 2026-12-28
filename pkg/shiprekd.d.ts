@@ -21,6 +21,8 @@ export function api_pin_recipe(recipe_id: number): void;
 
 export function api_remove_peer(name: string): void;
 
+export function api_respawn(): void;
+
 export function api_rotate_build(): void;
 
 export function api_save_world_json(): string;
@@ -61,6 +63,7 @@ export interface InitOutput {
     readonly api_load_world_json: (a: number, b: number) => number;
     readonly api_pin_recipe: (a: number) => void;
     readonly api_remove_peer: (a: number, b: number) => void;
+    readonly api_respawn: () => void;
     readonly api_rotate_build: () => void;
     readonly api_save_world_json: () => [number, number];
     readonly api_select_build_part: (a: number, b: number) => void;
@@ -76,7 +79,7 @@ export interface InitOutput {
     readonly start: () => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___f64______true_: (a: number, b: number, c: number) => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__25: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__26: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke_______true_: (a: number, b: number) => void;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;

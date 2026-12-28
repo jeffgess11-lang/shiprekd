@@ -30,6 +30,8 @@ pub struct Entity {
     pub ai_timer: f32,
     pub attack_cd: f32,
     pub funny_state: u8,
+    #[serde(default)]
+    pub hurt_timer: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,6 +205,26 @@ pub struct WorldState {
     pub combo_timer: f32,
     #[serde(default)]
     pub volcano_timer: f32,
+    #[serde(default)]
+    pub player_dead: bool,
+    #[serde(default)]
+    pub death_cause: String,
+    #[serde(default)]
+    pub deaths: u32,
+    #[serde(default)]
+    pub xp: u32,
+    #[serde(default)]
+    pub level: u32,
+    #[serde(default)]
+    pub total_kills: u32,
+    #[serde(default)]
+    pub best_combo: u32,
+    #[serde(default)]
+    pub quest_stage: u32,
+    #[serde(default)]
+    pub quest_progress: u32,
+    #[serde(default)]
+    pub bosses_slain: u32,
     #[serde(skip)]
     pub projectiles: Vec<Projectile>,
     #[serde(skip)]
@@ -267,6 +289,16 @@ impl WorldState {
             kill_combo: 0,
             combo_timer: 0.0,
             volcano_timer: 14.0,
+            player_dead: false,
+            death_cause: String::new(),
+            deaths: 0,
+            xp: 0,
+            level: 1,
+            total_kills: 0,
+            best_combo: 0,
+            quest_stage: 0,
+            quest_progress: 0,
+            bosses_slain: 0,
             projectiles: Vec::new(),
             particles: Vec::new(),
             fishing_state: FishingState::Idle,
@@ -403,6 +435,123 @@ impl WorldState {
         self.push_toast("🪂 GOLDEN SUPPLY DROP INCOMING!");
     }
 
+    pub fn max_player_hp(&self) -> f32 {
+        100.0 + (self.level.saturating_sub(1) as f32) * 10.0
+    }
+
+    pub fn level_damage_mult(&self) -> f32 {
+        1.0 + (self.level.saturating_sub(1) as f32) * 0.12
+    }
+
+    pub fn xp_for_next_level(&self) -> u32 {
+        100 + self.level * 65
+    }
+
+    pub fn grant_xp(&mut self, amount: u32) {
+        self.xp += amount;
+        while self.xp >= self.xp_for_next_level() {
+            self.xp -= self.xp_for_next_level();
+            self.level += 1;
+            self.player_hp = self.max_player_hp();
+            self.push_toast(format!("⭐ LEVEL {}! +10 Max HP & +12% Damage!", self.level));
+        }
+    }
+
+    pub fn current_quest_info(&self) -> (&'static str, u32, u32) {
+        match self.quest_stage {
+            0 => ("Chop Trees / Gather Driftwood", self.quest_progress, 6),
+            1 => ("Hunt Wild Animals", self.quest_progress, 2),
+            2 => ("Build 2 Structures at Oasis", self.quest_progress, 2),
+            3 => ("Catch a Fish or Open Supply Drop", self.quest_progress, 1),
+            4 => ("Awaken a Secret Islander Shrine", self.quest_progress, 1),
+            5 => ("Defeat MEGA CRABZILLA Boss", self.quest_progress, 1),
+            _ => ("Survive Raids & Build Your Empire!", self.total_kills, 999),
+        }
+    }
+
+    pub fn advance_quest(&mut self, stage: u32, delta: u32, registry: &ItemRegistry) {
+        if self.quest_stage != stage {
+            return;
+        }
+        self.quest_progress += delta;
+        let (_title, prog, goal) = self.current_quest_info();
+        if prog >= goal {
+            self.quest_stage += 1;
+            self.quest_progress = 0;
+            match stage {
+                0 => {
+                    self.grant_xp(110);
+                    let id = registry.id_of("honed_stone_axe");
+                    *self.inventory.entry(id).or_insert(0) += 1;
+                    self.equipped_weapon = Some(id);
+                    self.push_toast("🏆 QUEST DONE! +110 XP & Equipped Honed Stone Axe!");
+                }
+                1 => {
+                    self.grant_xp(160);
+                    let id = registry.id_of("feast_boar");
+                    *self.inventory.entry(id).or_insert(0) += 2;
+                    self.push_toast("🏆 QUEST DONE! +160 XP & 2× Oasis Feast!");
+                }
+                2 => {
+                    self.grant_xp(220);
+                    for (k, c) in [("electronics", 4), ("iron_ingot", 4)] {
+                        let id = registry.id_of(k);
+                        *self.inventory.entry(id).or_insert(0) += c;
+                    }
+                    self.push_toast("🏆 QUEST DONE! +220 XP & Turret Materials!");
+                }
+                3 => {
+                    self.grant_xp(280);
+                    let id = registry.id_of("special_tiki_staff");
+                    *self.inventory.entry(id).or_insert(0) += 1;
+                    self.equipped_weapon = Some(id);
+                    self.push_toast("🏆 QUEST DONE! +280 XP & Equipped Plasma Tiki Staff!");
+                }
+                4 => {
+                    self.grant_xp(420);
+                    let id = registry.id_of("tactical_steel_chestplate");
+                    *self.inventory.entry(id).or_insert(0) += 1;
+                    self.equipped_armor = Some(id);
+                    self.push_toast("🏆 QUEST DONE! +420 XP & Equipped Tactical Steel Armor!");
+                }
+                5 => {
+                    self.grant_xp(900);
+                    let id = registry.id_of("vehicle_banana_jet");
+                    *self.inventory.entry(id).or_insert(0) += 1;
+                    self.push_toast("👑 ALL QUESTS COMPLETE! Golden Banana Jet Unlocked!");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn apply_player_damage(&mut self, amount: f32, cause: &str) {
+        if self.player_dead || amount <= 0.0 {
+            return;
+        }
+        self.player_hp = (self.player_hp - amount).max(0.0);
+        if self.player_hp <= 0.0 {
+            self.player_dead = true;
+            self.deaths += 1;
+            self.death_cause = cause.to_string();
+            self.active_vehicle = None;
+            self.kill_combo = 0;
+            self.push_toast(format!("💀 You were defeated by {}!", cause));
+        }
+    }
+
+    pub fn respawn_player(&mut self) {
+        self.player_dead = false;
+        self.death_cause.clear();
+        self.player_hp = self.max_player_hp();
+        self.player_hunger = 100.0;
+        let hy = self.terrain_height(0.0, 178.0).max(0.5) + 1.8;
+        self.player_pos = [0.0, hy, 178.0];
+        self.player_yaw = 0.0;
+        self.player_pitch = -0.06;
+        self.push_toast("🏝️ Respawned at Oasis Camp!");
+    }
+
     pub fn spawn_crabzilla(&mut self) {
         let x = self.player_pos[0] + 18.0;
         let z = self.player_pos[2] + 14.0;
@@ -413,14 +562,15 @@ impl WorldState {
             kind: EntityKind::MegaCrabzilla,
             pos: [x, y, z],
             vel: [0.0; 3],
-            hp: 420.0,
-            max_hp: 420.0,
+            hp: 950.0,
+            max_hp: 950.0,
             hostile: true,
             ai_timer: 0.4,
             attack_cd: 0.8,
             funny_state: 2,
+            hurt_timer: 0.0,
         });
-        self.push_toast("👑 MEGA CRABZILLA HAS AWOKEN!!");
+        self.push_toast("👑 MEGA CRABZILLA HAS AWOKEN!! (950 HP)");
     }
 
     pub fn launch_firework(&mut self, max_particles: usize) {
@@ -774,11 +924,15 @@ impl WorldState {
                 _ => Self::base_terrain_height(self.seed, x, z).max(0.2),
             };
             let max_hp = match kind {
-                EntityKind::Bear | EntityKind::Shark => 95.0,
-                EntityKind::Boar | EntityKind::Wolf => 48.0,
-                EntityKind::Deer => 36.0,
-                EntityKind::Fish => 14.0,
-                _ => 26.0,
+                EntityKind::Bear => 240.0,
+                EntityKind::Shark => 260.0,
+                EntityKind::Wolf => 125.0,
+                EntityKind::Boar => 115.0,
+                EntityKind::Deer => 95.0,
+                EntityKind::Crab => 70.0,
+                EntityKind::Seagull => 55.0,
+                EntityKind::Fish => 40.0,
+                _ => 150.0,
             };
             self.entities.push(Entity {
                 id: (i + 1) as u32,
@@ -791,6 +945,7 @@ impl WorldState {
                 ai_timer: Self::rng(&mut s) * 3.5,
                 attack_cd: 0.5,
                 funny_state: 0,
+                hurt_timer: 0.0,
             });
         }
     }
@@ -911,7 +1066,9 @@ impl WorldState {
                     .map(|d| d.name.clone())
                     .unwrap_or_else(|| key.to_string());
                 self.spawn_particles(bob, [0.4, 0.85, 1.0], 14, 4.5, max_particles);
-                let msg = format!("🐟 Caught {}!", fname);
+                self.grant_xp(35);
+                self.advance_quest(3, 1, registry);
+                let msg = format!("🐟 Caught {}! (+35 XP)", fname);
                 self.push_toast(msg.clone());
                 msg
             }
@@ -977,16 +1134,17 @@ impl WorldState {
         }
 
         // Survival stats + Campfire / Tiki Disco healing aura
-        self.player_hunger = (self.player_hunger - dt * 0.16).max(0.0);
+        self.player_hunger = (self.player_hunger - dt * 0.14).max(0.0);
         if self.player_hunger <= 0.0 {
-            self.player_hp = (self.player_hp - dt * 1.4).max(0.0);
+            self.apply_player_damage(dt * 1.2, "Starvation");
         }
+        let max_hp = self.max_player_hp();
         let near_heal = self.buildings.iter().any(|b| {
             (b.is_campfire || b.item_key.contains("tiki_disco"))
                 && (b.pos[0] - self.player_pos[0]).powi(2) + (b.pos[2] - self.player_pos[2]).powi(2) < 100.0
         });
-        if near_heal && self.player_hp < 100.0 {
-            self.player_hp = (self.player_hp + dt * 4.5).min(100.0);
+        if near_heal && !self.player_dead && self.player_hp < max_hp {
+            self.player_hp = (self.player_hp + dt * 5.0).min(max_hp);
         }
 
         // Killstreak combo timer
@@ -1137,10 +1295,14 @@ impl WorldState {
             .map(|b| b.pos)
             .collect();
 
+        let mut player_dmg_hits: Vec<(f32, &'static str)> = Vec::new();
         for (idx, e) in self.entities.iter_mut().enumerate() {
             let (r1, r2) = rand_vals[idx];
             e.ai_timer -= dt;
             e.attack_cd -= dt;
+            if e.hurt_timer > 0.0 {
+                e.hurt_timer = (e.hurt_timer - dt).max(0.0);
+            }
 
             let dx = px - e.pos[0];
             let dz = pz - e.pos[2];
@@ -1276,18 +1438,18 @@ impl WorldState {
                 }
             }
 
-            // Ranged Islander attacks
+            // Ranged Islander attacks (balanced lower damage so fights are fun!)
             if matches!(e.kind, EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner)
                 && !stealthed
                 && dist < 26.0
                 && e.attack_cd <= 0.0
             {
-                e.attack_cd = if e.kind == EntityKind::IslanderBlowgunner { 2.0 } else { 2.8 };
+                e.attack_cd = if e.kind == EntityKind::IslanderBlowgunner { 2.4 } else { 3.1 };
                 let spd = 22.0;
                 new_projectiles.push(Projectile {
                     pos: [e.pos[0], e.pos[1] + 1.2, e.pos[2]],
                     vel: [(dx / dist) * spd, (py - e.pos[1]) / dist * spd * 0.4, (dz / dist) * spd],
-                    damage: if e.kind == EntityKind::IslanderBlowgunner { 6.0 } else { 10.0 },
+                    damage: if e.kind == EntityKind::IslanderBlowgunner { 2.8 } else { 4.2 },
                     from_player: false,
                     explosive: false,
                     life: 2.2,
@@ -1299,17 +1461,23 @@ impl WorldState {
                 });
             }
 
-            // Melee damage
-            if e.hostile && !stealthed && dist < 2.2 && (e.pos[1] - py).abs() < 3.0 && e.attack_cd <= 0.0 {
-                e.attack_cd = 1.0;
-                let hit = match e.kind {
-                    EntityKind::Bear => 14.0,
-                    EntityKind::Shark => 15.0,
-                    EntityKind::IslanderWarrior => 12.0,
-                    _ => 8.0,
+            // Melee damage (reduced ~60% so combat feels heroic & fair!)
+            if e.hostile && !stealthed && dist < 2.3 && (e.pos[1] - py).abs() < 3.0 && e.attack_cd <= 0.0 {
+                e.attack_cd = 1.25;
+                let (hit, cause) = match e.kind {
+                    EntityKind::MegaCrabzilla => (8.5, "Mega Crabzilla"),
+                    EntityKind::Bear => (5.5, "a Grizzly Bear"),
+                    EntityKind::Shark => (6.0, "a Great White Shark"),
+                    EntityKind::IslanderWarrior => (4.8, "an Islander Warrior"),
+                    EntityKind::Wolf => (3.5, "a Timber Wolf"),
+                    EntityKind::Boar => (3.2, "a Wild Boar"),
+                    _ => (2.5, "Island Wildlife"),
                 };
-                self.player_hp = (self.player_hp - hit * dmg_mult).max(0.0);
+                player_dmg_hits.push((hit * dmg_mult, cause));
             }
+        }
+        for (dmg, cause) in player_dmg_hits {
+            self.apply_player_damage(dmg, cause);
         }
 
         if steal_event {
@@ -1382,6 +1550,7 @@ impl WorldState {
                         hit = true;
                         e.hp -= proj.damage;
                         e.hostile = true;
+                        e.hurt_timer = 0.16;
                         if e.hp <= 0.0 {
                             kill_ids.push(e.id);
                         }
@@ -1415,8 +1584,20 @@ impl WorldState {
             } else {
                 let d2 = (proj.pos[0] - px).powi(2) + (proj.pos[1] - py).powi(2) + (proj.pos[2] - pz).powi(2);
                 if d2 < 2.5 {
-                    self.player_hp = (self.player_hp - proj.damage * dmg_mult).max(0.0);
+                    let hit = proj.damage * dmg_mult;
                     proj.life = 0.0;
+                    // handled below
+                    bursts.push((proj.pos, [1.0, 0.2, 0.2], 4));
+                    if hit > 0.0 {
+                        // store via temp var
+                        self.player_hp = (self.player_hp - hit).max(0.0);
+                        if self.player_hp <= 0.0 && !self.player_dead {
+                            self.player_dead = true;
+                            self.deaths += 1;
+                            self.death_cause = "Enemy Fire".into();
+                            self.active_vehicle = None;
+                        }
+                    }
                 }
             }
         }
@@ -1484,13 +1665,31 @@ impl WorldState {
                 add("electronics", 8);
                 add("fuel", 8);
                 add("raw_crab", 10);
-                self.push_toast("🏆 CRABZILLA DEFEATED! HUGE TITANIUM JACKPOT!");
+                self.bosses_slain += 1;
+                self.grant_xp(500);
+                self.advance_quest(5, 1, registry);
+                self.push_toast("🏆 CRABZILLA DEFEATED! +500 XP & TITANIUM JACKPOT!");
             }
         }
+        let xp_gain = match kind {
+            EntityKind::Bear | EntityKind::Shark => 75,
+            EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => 65,
+            EntityKind::Wolf | EntityKind::Boar => 45,
+            EntityKind::MegaCrabzilla => 0,
+            _ => 30,
+        };
+        if xp_gain > 0 {
+            self.grant_xp(xp_gain);
+        }
+        self.total_kills += 1;
         self.kill_combo += 1;
+        if self.kill_combo > self.best_combo {
+            self.best_combo = self.kill_combo;
+        }
         self.combo_timer = 8.0;
+        self.advance_quest(1, 1, registry);
         if self.kill_combo >= 2 {
-            self.push_toast(format!("🔥 {}× KILLSTREAK!", self.kill_combo));
+            self.push_toast(format!("🔥 {}× KILLSTREAK! (+{} XP)", self.kill_combo, xp_gain));
         }
     }
 
@@ -1526,12 +1725,13 @@ impl WorldState {
                 kind: *kind,
                 pos: [ox, self.terrain_height(ox, oz).max(0.3), oz],
                 vel: [0.0; 3],
-                hp: 80.0,
-                max_hp: 80.0,
+                hp: 175.0,
+                max_hp: 175.0,
                 hostile: true,
                 ai_timer: 0.4,
                 attack_cd: 0.8,
                 funny_state: 0,
+                hurt_timer: 0.0,
             });
         }
     }

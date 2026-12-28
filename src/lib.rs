@@ -113,6 +113,8 @@ pub struct Engine {
     fps_accum: f32,
     fps_frames: u32,
     fps: f32,
+    swing_timer: f32,
+    hitmarker_timer: f32,
 }
 
 thread_local! {
@@ -192,6 +194,8 @@ pub fn start() -> Result<(), JsValue> {
         fps_accum: 0.0,
         fps_frames: 0,
         fps: 60.0,
+        swing_timer: 0.0,
+        hitmarker_timer: 0.0,
     }));
 
     ENGINE.with(|e| *e.borrow_mut() = Some(engine.clone()));
@@ -256,6 +260,12 @@ impl Engine {
         if self.input.touch_attack_cd > 0.0 {
             self.input.touch_attack_cd -= dt;
         }
+        if self.swing_timer > 0.0 {
+            self.swing_timer = (self.swing_timer - dt * 3.8).max(0.0);
+        }
+        if self.hitmarker_timer > 0.0 {
+            self.hitmarker_timer = (self.hitmarker_timer - dt).max(0.0);
+        }
 
         match self.mode {
             GameMode::Lobby => {
@@ -293,6 +303,12 @@ impl Engine {
     }
 
     fn update_player(&mut self, dt: f32) {
+        if self.world.player_dead {
+            self.input.jump_pressed = false;
+            self.input.attack_pressed = false;
+            self.input.interact_pressed = false;
+            return;
+        }
         self.world.player_yaw += self.input.look_dx * 0.0035;
         self.world.player_pitch =
             (self.world.player_pitch - self.input.look_dy * 0.0035).clamp(-1.3, 1.3);
@@ -433,7 +449,11 @@ impl Engine {
         }
 
         if self.input.attack_pressed {
-            self.handle_attack();
+            if self.input.build_mode {
+                self.handle_interact(); // Way simpler building: ATK/Click places immediately!
+            } else {
+                self.handle_attack();
+            }
         }
         if self.input.interact_pressed {
             self.handle_interact();
@@ -453,11 +473,13 @@ impl Engine {
     }
 
     fn handle_attack(&mut self) {
-        if self.world.active_vehicle.is_some() {
+        if self.world.active_vehicle.is_some() || self.world.player_dead {
             return;
         }
+        self.swing_timer = 1.0;
         let max_p = self.renderer.preset.max_particles();
         let (mut dmg, wep_key) = self.equipped_weapon_damage();
+        dmg *= self.world.level_damage_mult();
         let stealthed = self.world.is_player_stealthed();
         if stealthed {
             dmg *= 2.5;
@@ -518,15 +540,22 @@ impl Engine {
         let px = self.world.player_pos[0];
         let pz = self.world.player_pos[2];
 
-        // Melee entity hit
+        // Melee entity hit (with knockback, hit-flash & hitmarker!)
         let mut killed = None;
         let mut hit_pos = None;
         for (i, e) in self.world.entities.iter_mut().enumerate() {
-            let d2 = (e.pos[0] - px).powi(2) + (e.pos[2] - pz).powi(2);
-            if d2 < 20.0 {
+            let dx = e.pos[0] - px;
+            let dz = e.pos[2] - pz;
+            let d2 = dx * dx + dz * dz;
+            if d2 < 24.0 {
                 e.hp -= dmg;
                 e.hostile = true;
+                e.hurt_timer = 0.18;
+                let dist = d2.sqrt().max(0.1);
+                e.pos[0] += (dx / dist) * 0.85;
+                e.pos[2] += (dz / dist) * 0.85;
                 hit_pos = Some(e.pos);
+                self.hitmarker_timer = 0.22;
                 if e.hp <= 0.0 {
                     killed = Some(i);
                 }
@@ -549,6 +578,7 @@ impl Engine {
         // Gather resource
         let mut depleted = None;
         let mut res_hit = None;
+        let mut shrine_awakened = false;
         let mut spawn_burst: Option<([f32; 3], [f32; 3])> = None;
         for (i, r) in self.world.resources.iter_mut().enumerate() {
             let d2 = (r.pos[0] - px).powi(2) + (r.pos[2] - pz).powi(2);
@@ -560,8 +590,7 @@ impl Engine {
                         self.world.shrines_activated += 1;
                         self.world.smoke_signal_active = true;
                         self.world.islander_alert = (self.world.islander_alert + 0.35).min(1.0);
-                        self.world.push_toast("🗿 Shrine awakened! Islanders alerted!");
-                        self.world.spawn_canoe_raid();
+                        shrine_awakened = true;
                     }
                     let id = self.registry.id_of("relic_shard");
                     *self.world.inventory.entry(id).or_insert(0) += 2;
@@ -592,6 +621,20 @@ impl Engine {
                     depleted = Some(i);
                 }
                 break;
+            }
+        }
+        if shrine_awakened {
+            self.world.grant_xp(120);
+            self.world.advance_quest(4, 1, &self.registry);
+            self.world.push_toast("🗿 Shrine awakened! +120 XP & Islanders alerted!");
+            self.world.spawn_canoe_raid();
+        }
+        if let Some((rk, _)) = res_hit {
+            if rk != ResourceKind::Shrine {
+                self.world.grant_xp(12);
+                if rk == ResourceKind::Tree {
+                    self.world.advance_quest(0, 2, &self.registry);
+                }
             }
         }
         if let Some((bpos, bcol)) = spawn_burst {
@@ -731,6 +774,8 @@ impl Engine {
                 self.world.islander_alert = 0.25;
                 self.world.push_toast("⚠️ Base grew! Smoke spotted by Islanders!");
             }
+            self.world.grant_xp(25);
+            self.world.advance_quest(2, 1, &self.registry);
             self.world.spawn_particles(pos, [0.9, 0.85, 0.45], 6, 2.8, max_p);
             if is_blind {
                 self.world.push_toast("🦌 Deer Blind built! Climb ladder for Stealth!");
@@ -760,6 +805,8 @@ impl Engine {
                 *self.world.inventory.entry(id).or_insert(0) += c;
             }
             self.world.equipped_weapon = Some(self.registry.id_of("special_banana_launcher"));
+            self.world.grant_xp(80);
+            self.world.advance_quest(3, 1, &self.registry);
             self.world.spawn_particles(sd.pos, [1.0, 0.86, 0.20], 18, 7.5, max_p);
             self.world.push_toast("🎁 SUPPLY DROP! Equipped Tactical Banana Launcher + Titanium!");
             return;
@@ -894,6 +941,24 @@ impl Engine {
         // Detailed Galleon splitting in half at ct == 4.0s!
         let ship_z = 224.0 - (ct.min(8.0)) * 2.2;
         models::draw_galleon(&mut self.renderer, ct, ship_z, storm_flash);
+
+        // First-person held tool/weapon viewmodel (swings on attack!)
+        if self.mode == GameMode::Playing && self.world.active_vehicle.is_none() && !self.world.player_dead && !self.input.build_mode {
+            let wkey = self
+                .world
+                .equipped_weapon
+                .and_then(|id| self.registry.items.get(id as usize))
+                .map(|d| d.key.as_str())
+                .unwrap_or("crude_wood_axe");
+            models::draw_first_person_weapon(
+                &mut self.renderer,
+                cam,
+                self.world.player_yaw,
+                self.world.player_pitch,
+                self.swing_timer,
+                wkey,
+            );
+        }
 
         self.renderer.flush_batch(0, 0);
         self.renderer.end_frame(self.canvas_w as i32, self.canvas_h as i32);
@@ -1068,6 +1133,24 @@ impl Engine {
             self.renderer.push_ellipsoid(p.pos, [0.18, 0.18, 0.38], 0.0, 0.0, 0.0, 6, 4, p.col, 10, 7.0, 1.0, 2.4);
         }
 
+        // First-person held tool/weapon viewmodel (swings on attack!)
+        if self.mode == GameMode::Playing && self.world.active_vehicle.is_none() && !self.world.player_dead && !self.input.build_mode {
+            let wkey = self
+                .world
+                .equipped_weapon
+                .and_then(|id| self.registry.items.get(id as usize))
+                .map(|d| d.key.as_str())
+                .unwrap_or("crude_wood_axe");
+            models::draw_first_person_weapon(
+                &mut self.renderer,
+                cam,
+                self.world.player_yaw,
+                self.world.player_pitch,
+                self.swing_timer,
+                wkey,
+            );
+        }
+
         self.renderer.flush_batch(0, 0);
 
         // Unlit glowing particles (small crisp embers/splashes)
@@ -1119,9 +1202,11 @@ impl Engine {
             .and_then(|vid| self.world.vehicles.iter().find(|v| v.id == vid))
             .map(|v| format!("{:?}", v.kind));
 
+        let (q_title, q_prog, q_goal) = self.world.current_quest_info();
         let json = serde_json::json!({
             "world_id": self.world.world_id,
             "hp": self.world.player_hp.round(),
+            "max_hp": self.world.max_player_hp().round(),
             "hunger": self.world.player_hunger.round(),
             "day": self.world.day,
             "weather": format!("{:?}", self.world.weather),
@@ -1143,6 +1228,18 @@ impl Engine {
             "shrines": self.world.shrines_activated,
             "crab_rave": self.world.is_crab_rave_active(),
             "preset": self.renderer.preset.as_str(),
+            "dead": self.world.player_dead,
+            "death_cause": self.world.death_cause,
+            "deaths": self.world.deaths,
+            "level": self.world.level,
+            "xp": self.world.xp,
+            "xp_next": self.world.xp_for_next_level(),
+            "kills": self.world.total_kills,
+            "best_combo": self.world.best_combo,
+            "quest_title": q_title,
+            "quest_prog": q_prog,
+            "quest_goal": q_goal,
+            "hitmarker": self.hitmarker_timer > 0.0,
         });
         shiprekd_on_hud_update(&json.to_string());
     }
@@ -1450,6 +1547,19 @@ pub fn api_trigger_chaos(kind: &str) {
                 "crabzilla" => eng.world.spawn_crabzilla(),
                 _ => {}
             }
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn api_respawn() {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            let mut eng = rc.borrow_mut();
+            eng.world.respawn_player();
+            eng.vy = 0.0;
+            eng.on_ground = true;
+            eng.emit_hud();
         }
     });
 }

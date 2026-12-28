@@ -133,6 +133,10 @@ export function api_remove_peer(name) {
     wasm.api_remove_peer(ptr0, len0);
 }
 
+export function api_respawn() {
+    wasm.api_respawn();
+}
+
 export function api_rotate_build() {
     wasm.api_rotate_build();
 }
@@ -561,7 +565,7 @@ function __wbg_get_imports() {
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MouseEvent")], shim_idx: 7, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__25);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__26);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
@@ -602,8 +606,8 @@ function wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_
     wasm.wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true_(arg0, arg1, arg2);
 }
 
-function wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__25(arg0, arg1, arg2) {
-    wasm.wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__25(arg0, arg1, arg2);
+function wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__26(arg0, arg1, arg2) {
+    wasm.wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__26(arg0, arg1, arg2);
 }
 
 function wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___f64______true_(arg0, arg1, arg2) {

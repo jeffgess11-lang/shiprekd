@@ -325,6 +325,31 @@ pub fn draw_entity(r: &mut Renderer, e: &Entity, time_sec: f32) {
         EntityKind::MegaCrabzilla => draw_crabzilla(r, e, yaw, gait, time_sec),
     }
 
+    // Floating 3D Health Bar above damaged wildlife or Boss!
+    if e.hp < e.max_hp || e.kind == EntityKind::MegaCrabzilla {
+        let ratio = (e.hp / e.max_hp.max(1.0)).clamp(0.0, 1.0);
+        let bar_y = match e.kind {
+            EntityKind::MegaCrabzilla => e.pos[1] + 3.4,
+            EntityKind::Bear => e.pos[1] + 2.6,
+            EntityKind::Deer | EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => e.pos[1] + 2.35,
+            _ => e.pos[1] + 1.55,
+        };
+        let half_w = if e.kind == EntityKind::MegaCrabzilla { 1.45 } else { 0.62 };
+        // Dark backing bar
+        r.push_box_mat([e.pos[0], bar_y, e.pos[2]], [half_w + 0.04, 0.09, 0.06], [0.08, 0.08, 0.10], 15, 7.0, 1.0, 0.2);
+        // Active HP fill (green -> gold -> red)
+        let fill_col = if ratio > 0.55 {
+            [0.24, 0.94, 0.36]
+        } else if ratio > 0.25 {
+            [1.0, 0.78, 0.14]
+        } else {
+            [1.0, 0.20, 0.20]
+        };
+        let fill_w = (half_w * ratio).max(0.03);
+        let off_x = -(half_w - fill_w);
+        r.push_box_mat([e.pos[0] + off_x, bar_y, e.pos[2] + 0.01], [fill_w, 0.065, 0.07], fill_col, 15, 7.0, 1.0, 1.5);
+    }
+
     if e.pos[1] > -0.15 {
         let sr = match e.kind {
             EntityKind::Bear => 1.1,
@@ -340,12 +365,13 @@ fn draw_boar(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32, time_sec: f32) {
     let tripped = e.funny_state == 3;
     let roll = if tripped { 1.45 } else { 0.0 };
     let y_base = if tripped { p[1] + 0.42 } else { p[1] + 0.56 };
-    let fur = [0.36, 0.22, 0.15];
-    let dark = [0.22, 0.14, 0.10];
+    let fur = if e.hurt_timer > 0.0 { [1.0, 0.42, 0.36] } else { [0.38, 0.23, 0.15] };
+    let dark = [0.20, 0.12, 0.08];
 
-    // Stocky barrel torso + bristled dorsal ridge
-    r.push_ellipsoid([p[0], y_base, p[2]], [0.38, 0.34, 0.62], yaw, 0.0, roll, 8, 6, fur, 9, 2.0, 0.95, 0.0);
-    r.push_ellipsoid(xf([p[0], y_base + 0.24, p[2]], yaw, [0.0, 0.0, 0.1]), [0.12, 0.14, 0.44], yaw, 0.0, roll, 6, 4, dark, 9, 2.0, 0.9, 0.0);
+    // Stocky barrel torso + bristled dorsal ridge + wild boar shoulder stripe
+    r.push_ellipsoid([p[0], y_base, p[2]], [0.40, 0.35, 0.64], yaw, 0.0, roll, 8, 6, fur, 9, 2.0, 0.95, 0.0);
+    r.push_ellipsoid(xf([p[0], y_base + 0.04, p[2]], yaw, [0.0, 0.0, 0.20]), [0.41, 0.28, 0.16], yaw, 0.0, roll, 7, 4, [0.54, 0.36, 0.24], 9, 2.0, 0.95, 0.0);
+    r.push_ellipsoid(xf([p[0], y_base + 0.26, p[2]], yaw, [0.0, 0.0, 0.1]), [0.12, 0.15, 0.46], yaw, 0.0, roll, 6, 4, dark, 9, 2.0, 0.9, 0.0);
 
     // Sculpted head + snout + pink nose disc
     let head = xf([p[0], y_base + 0.08, p[2]], yaw, [0.0, 0.0, 0.58]);
@@ -546,12 +572,15 @@ fn draw_fish(r: &mut Renderer, e: &Entity, yaw: f32, time_sec: f32) {
 fn draw_deer(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32) {
     let p = e.pos;
     let y = p[1] + 0.98;
-    let coat = [0.68, 0.48, 0.30];
-    let cream = [0.92, 0.86, 0.74];
-    let antler = [0.84, 0.78, 0.64];
+    let coat = if e.hurt_timer > 0.0 { [1.0, 0.48, 0.42] } else { [0.70, 0.48, 0.28] };
+    let cream = [0.94, 0.88, 0.76];
+    let antler = [0.86, 0.80, 0.66];
 
-    // Slender torso + cream underbelly + white bobtail
+    // Slender torso + cream underbelly + white fawn spots + white bobtail
     r.push_ellipsoid([p[0], y, p[2]], [0.28, 0.30, 0.68], yaw, 0.0, 0.0, 8, 6, coat, 9, 2.0, 1.0, 0.0);
+    for (sx, sz) in [(-0.22, 0.12), (0.22, 0.12), (-0.21, -0.18), (0.21, -0.18)] {
+        r.push_ellipsoid(xf([p[0], y + 0.14, p[2]], yaw, [sx, 0.0, sz]), [0.06, 0.05, 0.07], yaw, 0.0, 0.0, 4, 3, cream, 15, 2.0, 1.0, 0.0);
+    }
     r.push_ellipsoid([p[0], y - 0.14, p[2]], [0.22, 0.16, 0.54], yaw, 0.0, 0.0, 6, 4, cream, 9, 2.0, 0.85, 0.0);
     r.push_ellipsoid(xf([p[0], y + 0.10, p[2]], yaw, [0.0, 0.0, -0.68]), [0.10, 0.14, 0.10], yaw, -0.3, 0.0, 5, 4, [0.96, 0.95, 0.92], 15, 2.0, 1.0, 0.0);
 
@@ -622,8 +651,8 @@ fn draw_wolf(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32) {
 fn draw_bear(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32) {
     let p = e.pos;
     let rearing = e.funny_state == 2;
-    let fur = [0.28, 0.18, 0.11];
-    let muzzle = [0.46, 0.34, 0.24];
+    let fur = if e.hurt_timer > 0.0 { [1.0, 0.42, 0.36] } else { [0.30, 0.19, 0.11] };
+    let muzzle = [0.50, 0.36, 0.25];
 
     if rearing {
         // Towering roaring bear on hind legs!
@@ -956,5 +985,59 @@ pub fn draw_galleon(r: &mut Renderer, ct: f32, ship_z: f32, storm_flash: f32) {
             r.push_tapered_limb([0.6, 26.0, ship_z], [-0.4, 13.0, ship_z], 0.28, 0.18, 5, [0.92, 0.96, 1.0], 14, 7.0, 1.0, 3.0);
             r.push_tapered_limb([-0.4, 13.0, ship_z], [0.2, 0.5, ship_z], 0.22, 0.12, 5, [0.92, 0.96, 1.0], 14, 7.0, 1.0, 3.0);
         }
+    }
+}
+
+// ============================================================
+// FIRST-PERSON HELD TOOL / WEAPON VIEWMODEL (SWINGS ON ATTACK!)
+// ============================================================
+pub fn draw_first_person_weapon(
+    r: &mut Renderer,
+    cam: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+    swing: f32,
+    weapon_key: &str,
+) {
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let fwd = [sy * cp, sp, -cy * cp];
+    let right = [cy, 0.0, sy];
+    let up = [
+        right[1] * fwd[2] - right[2] * fwd[1],
+        right[2] * fwd[0] - right[0] * fwd[2],
+        right[0] * fwd[1] - right[1] * fwd[0],
+    ];
+    let sw = (swing * std::f32::consts::PI).sin();
+    let hand = [
+        cam[0] + fwd[0] * (0.72 + sw * 0.22) + right[0] * (0.36 - sw * 0.14) - up[0] * (0.30 + sw * 0.14),
+        cam[1] + fwd[1] * (0.72 + sw * 0.22) + right[1] * (0.36 - sw * 0.14) - up[1] * (0.30 + sw * 0.14),
+        cam[2] + fwd[2] * (0.72 + sw * 0.22) + right[2] * (0.36 - sw * 0.14) - up[2] * (0.30 + sw * 0.14),
+    ];
+
+    if weapon_key.contains("tiki") || weapon_key.contains("staff") {
+        let tip = [hand[0] + fwd[0] * 0.45 + up[0] * 0.42, hand[1] + fwd[1] * 0.45 + up[1] * 0.42, hand[2] + fwd[2] * 0.45 + up[2] * 0.42];
+        r.push_tapered_limb(hand, tip, 0.032, 0.026, 6, [0.46, 0.28, 0.14], 2, 2.0, 1.0, 0.0);
+        r.push_ellipsoid(tip, [0.09, 0.11, 0.09], yaw, 0.0, 0.0, 6, 4, [0.82, 0.28, 1.0], 15, 7.0, 1.0, 2.4);
+    } else if weapon_key.contains("launcher") || weapon_key.contains("rifle") || weapon_key.contains("cannon") || weapon_key.contains("minigun") {
+        let barrel_col = if weapon_key.contains("banana") { [0.98, 0.84, 0.14] } else { [0.28, 0.32, 0.38] };
+        let muzzle = [hand[0] + fwd[0] * 0.65, hand[1] + fwd[1] * 0.65, hand[2] + fwd[2] * 0.65];
+        r.push_tapered_limb(hand, muzzle, 0.065, 0.052, 7, barrel_col, 8, 4.0, 1.0, 0.0);
+        r.push_oriented_box_mat(
+            [hand[0] + fwd[0] * 0.22 + up[0] * 0.09, hand[1] + fwd[1] * 0.22 + up[1] * 0.09, hand[2] + fwd[2] * 0.22 + up[2] * 0.09],
+            [0.03, 0.03, 0.14], yaw, pitch, 0.0, [0.16, 0.18, 0.22], 8, 4.0, 1.0, 0.0,
+        );
+    } else {
+        // Classic Survival Axe / Hatchet (wooden shaft + gleaming steel blade!)
+        let head = [
+            hand[0] + fwd[0] * (0.25 + sw * 0.30) + up[0] * (0.36 - sw * 0.24),
+            hand[1] + fwd[1] * (0.25 + sw * 0.30) + up[1] * (0.36 - sw * 0.24),
+            hand[2] + fwd[2] * (0.25 + sw * 0.30) + up[2] * (0.36 - sw * 0.24),
+        ];
+        r.push_tapered_limb(hand, head, 0.028, 0.025, 6, [0.54, 0.34, 0.16], 2, 2.0, 1.0, 0.0);
+        r.push_oriented_box_mat(
+            [head[0] + fwd[0] * 0.08, head[1] + fwd[1] * 0.08, head[2] + fwd[2] * 0.08],
+            [0.022, 0.10, 0.13], yaw, pitch - sw * 0.9, 0.0, [0.76, 0.80, 0.86], 8, 4.0, 1.0, 0.0,
+        );
     }
 }
