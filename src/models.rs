@@ -1,3 +1,4 @@
+use crate::mesh_lib::MeshLib;
 use crate::renderer::Renderer;
 use crate::world::{
     Canoe, Entity, EntityKind, PlacedBuilding, ResourceKind, ResourceNode, SupplyDrop, Vehicle,
@@ -168,10 +169,13 @@ pub fn draw_terrain(r: &mut Renderer, world: &WorldState, cam: [f32; 3], step_i:
     }
 }
 
-// Permanent iconic beached Shipwreck Galleon offshore (matching concept art!)
-pub fn draw_beached_galleon(r: &mut Renderer) {
-    let pos = [-34.0, 0.55, 222.0];
+// Permanent iconic beached Shipwreck Galleon offshore (real CC0 GLB ship mesh!)
+pub fn draw_beached_galleon(r: &mut Renderer, meshes: &MeshLib) {
+    let pos = [-34.0, -0.35, 222.0];
     let yaw = 0.55;
+    if meshes.draw(r, "ship", pos, yaw, 1.0, [1.0, 0.96, 0.90], 2.0, 0.0) {
+        return;
+    }
     let pitch = 0.08;
     let roll = -0.22;
     let hull = [0.42, 0.25, 0.13];
@@ -187,17 +191,34 @@ pub fn draw_beached_galleon(r: &mut Renderer) {
 // ============================================================
 // NATURE: CURVED PALM TREES, BOULDERS, ORE, BUSHES, TIKI SHRINES
 // ============================================================
-pub fn draw_resource_node(r: &mut Renderer, node: &ResourceNode, time_sec: f32, dense: bool) {
+pub fn draw_resource_node(r: &mut Renderer, meshes: &MeshLib, node: &ResourceNode, time_sec: f32, dense: bool) {
     match node.kind {
-        ResourceKind::Tree => draw_palm_tree(r, node, time_sec, dense),
+        ResourceKind::Tree => {
+            let yaw = (node.id as f32) * 1.618;
+            let scale = 0.92 + ((node.id % 5) as f32) * 0.08;
+            if meshes.draw(r, "palm", node.pos, yaw, scale, [1.0, 1.0, 1.0], 1.0, 0.0) {
+                r.push_blob_shadow(node.pos[0], node.pos[1], node.pos[2], 1.8);
+                return;
+            }
+            draw_palm_tree(r, node, time_sec, dense)
+        }
         ResourceKind::Rock => {
+            let yaw = (node.id as f32) * 0.9;
+            let scale = 0.85 + ((node.id % 4) as f32) * 0.18;
+            if meshes.draw(r, "rock", node.pos, yaw, scale, [0.95, 0.95, 0.98], 0.0, 0.0) {
+                r.push_blob_shadow(node.pos[0], node.pos[1], node.pos[2], 1.0);
+                return;
+            }
             r.push_faceted_rock([node.pos[0], node.pos[1] + 0.55, node.pos[2]], [0.95, 0.72, 0.88], node.id, [0.50, 0.50, 0.54], 4, 0.0);
             r.push_faceted_rock([node.pos[0] + 0.55, node.pos[1] + 0.30, node.pos[2] + 0.35], [0.52, 0.42, 0.48], node.id + 7, [0.44, 0.45, 0.48], 4, 0.0);
             r.push_blob_shadow(node.pos[0], node.pos[1], node.pos[2], 1.0);
         }
         ResourceKind::IronNode | ResourceKind::CopperNode => {
             let vein_col = if node.kind == ResourceKind::IronNode { [0.76, 0.54, 0.44] } else { [0.92, 0.54, 0.24] };
-            r.push_faceted_rock([node.pos[0], node.pos[1] + 0.58, node.pos[2]], [0.92, 0.76, 0.85], node.id, [0.42, 0.41, 0.45], 4, 0.0);
+            let yaw = (node.id as f32) * 1.1;
+            if !meshes.draw(r, "rock", node.pos, yaw, 1.05, [0.85, 0.82, 0.86], 0.0, 0.0) {
+                r.push_faceted_rock([node.pos[0], node.pos[1] + 0.58, node.pos[2]], [0.92, 0.76, 0.85], node.id, [0.42, 0.41, 0.45], 4, 0.0);
+            }
             // Gleaming metallic crystal veins protruding from boulder
             for k in 0..3 {
                 let a = (k as f32) * 2.1 + (node.id as f32);
@@ -214,6 +235,11 @@ pub fn draw_resource_node(r: &mut Renderer, node: &ResourceNode, time_sec: f32, 
         }
         ResourceKind::BerryBush => {
             let p = node.pos;
+            let yaw = (node.id as f32) * 1.3;
+            if meshes.draw(r, "bush", p, yaw, 1.05, [1.0, 1.0, 1.0], 1.0, 0.0) {
+                r.push_blob_shadow(p[0], p[1], p[2], 0.75);
+                return;
+            }
             r.push_ellipsoid([p[0], p[1] + 0.45, p[2]], [0.72, 0.52, 0.72], 0.0, 0.0, 0.0, 7, 5, [0.16, 0.48, 0.18], 5, 1.0, 0.9, 0.0);
             r.push_ellipsoid([p[0] + 0.36, p[1] + 0.38, p[2] + 0.22], [0.46, 0.38, 0.46], 0.0, 0.0, 0.0, 6, 4, [0.20, 0.54, 0.20], 5, 1.0, 0.95, 0.0);
             // Glossy colorful berries
@@ -301,7 +327,7 @@ fn draw_shrine(r: &mut Renderer, node: &ResourceNode, time_sec: f32) {
 // ============================================================
 // ARTICULATED STUDIO-ACCURATE WILDLIFE & ISLANDERS
 // ============================================================
-pub fn draw_entity(r: &mut Renderer, e: &Entity, time_sec: f32) {
+pub fn draw_entity(r: &mut Renderer, meshes: &MeshLib, e: &Entity, time_sec: f32) {
     let speed = (e.vel[0] * e.vel[0] + e.vel[2] * e.vel[2]).sqrt();
     let yaw = if speed > 0.15 {
         e.vel[0].atan2(e.vel[2])
@@ -309,20 +335,41 @@ pub fn draw_entity(r: &mut Renderer, e: &Entity, time_sec: f32) {
         (e.id as f32) * 1.37
     };
     let gait = (time_sec * (4.0 + speed * 1.6) + (e.id as f32)).sin();
+    let hit_tint = if e.hurt_timer > 0.0 { [1.45, 0.45, 0.40] } else { [1.0, 1.0, 1.0] };
+    let hop = if speed > 0.2 && !matches!(e.kind, EntityKind::Shark | EntityKind::Fish | EntityKind::Seagull) {
+        gait.abs() * 0.14
+    } else {
+        0.0
+    };
+    let mpos = [e.pos[0], e.pos[1] + hop, e.pos[2]];
 
-    match e.kind {
-        EntityKind::Boar => draw_boar(r, e, yaw, gait, time_sec),
-        EntityKind::Crab => draw_crab(r, e, yaw, gait, time_sec),
-        EntityKind::Seagull => draw_seagull(r, e, yaw, time_sec),
-        EntityKind::Shark => draw_shark(r, e, yaw, time_sec),
-        EntityKind::Fish => draw_fish(r, e, yaw, time_sec),
-        EntityKind::Deer => draw_deer(r, e, yaw, gait),
-        EntityKind::Wolf => draw_wolf(r, e, yaw, gait),
-        EntityKind::Bear => draw_bear(r, e, yaw, gait),
-        EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => {
-            draw_islander(r, e, yaw, gait)
+    let drew_glb = match e.kind {
+        EntityKind::Deer => meshes.draw(r, "stag", mpos, yaw, 1.0, hit_tint, 2.0, 0.0),
+        EntityKind::Wolf => {
+            let key = if e.id % 4 == 0 { "fox" } else { "wolf" };
+            meshes.draw(r, key, mpos, yaw, 1.05, hit_tint, 2.0, 0.0)
         }
-        EntityKind::MegaCrabzilla => draw_crabzilla(r, e, yaw, gait, time_sec),
+        EntityKind::Boar => meshes.draw(r, "bull", mpos, yaw, 0.92, [0.85 * hit_tint[0], 0.72 * hit_tint[1], 0.62 * hit_tint[2]], 2.0, 0.0),
+        EntityKind::Shark => meshes.draw(r, "shark", mpos, yaw, 1.35, hit_tint, 3.0, 0.0),
+        EntityKind::Fish => meshes.draw(r, "fish", mpos, yaw, 1.0, hit_tint, 3.0, 0.06),
+        _ => false,
+    };
+
+    if !drew_glb {
+        match e.kind {
+            EntityKind::Boar => draw_boar(r, e, yaw, gait, time_sec),
+            EntityKind::Crab => draw_crab(r, e, yaw, gait, time_sec),
+            EntityKind::Seagull => draw_seagull(r, e, yaw, time_sec),
+            EntityKind::Shark => draw_shark(r, e, yaw, time_sec),
+            EntityKind::Fish => draw_fish(r, e, yaw, time_sec),
+            EntityKind::Deer => draw_deer(r, e, yaw, gait),
+            EntityKind::Wolf => draw_wolf(r, e, yaw, gait),
+            EntityKind::Bear => draw_bear(r, e, yaw, gait),
+            EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => {
+                draw_islander(r, e, yaw, gait)
+            }
+            EntityKind::MegaCrabzilla => draw_crabzilla(r, e, yaw, gait, time_sec),
+        }
     }
 
     // Floating 3D Health Bar above damaged wildlife or Boss!
@@ -779,18 +826,19 @@ pub fn draw_humanoid(r: &mut Renderer, pos: [f32; 3], yaw: f32, shirt: [f32; 3],
 // ============================================================
 // STUDIO BUILDINGS, VEHICLES, CANOES & CUTSCENE GALLEON
 // ============================================================
-pub fn draw_building(r: &mut Renderer, b: &PlacedBuilding, time_sec: f32) {
+pub fn draw_building(r: &mut Renderer, meshes: &MeshLib, b: &PlacedBuilding, time_sec: f32) {
     let p = b.pos;
     if b.is_campfire {
-        // Ring of 8 rounded river stones
-        for k in 0..8 {
-            let a = (k as f32) * (std::f32::consts::TAU / 8.0);
-            r.push_ellipsoid([p[0] + a.cos() * 0.76, p[1] + 0.08, p[2] + a.sin() * 0.76], [0.22, 0.16, 0.20], a, 0.0, 0.0, 6, 4, [0.48, 0.48, 0.52], 4, 0.0, 0.85, 0.0);
-        }
-        // Crisscrossed charred logs
-        for k in 0..3 {
-            let a = (k as f32) * 1.05;
-            r.push_tapered_limb([p[0] - a.cos() * 0.55, p[1] + 0.06, p[2] - a.sin() * 0.55], [p[0] + a.cos() * 0.55, p[1] + 0.36, p[2] + a.sin() * 0.55], 0.10, 0.08, 6, [0.32, 0.20, 0.12], 2, 2.0, 0.8, 0.0);
+        if !meshes.draw(r, "bonfire", [p[0], p[1] - 0.08, p[2]], b.yaw, 1.25, [1.0, 1.0, 1.0], 2.0, 0.25) {
+            // Ring of 8 rounded river stones
+            for k in 0..8 {
+                let a = (k as f32) * (std::f32::consts::TAU / 8.0);
+                r.push_ellipsoid([p[0] + a.cos() * 0.76, p[1] + 0.08, p[2] + a.sin() * 0.76], [0.22, 0.16, 0.20], a, 0.0, 0.0, 6, 4, [0.48, 0.48, 0.52], 4, 0.0, 0.85, 0.0);
+            }
+            for k in 0..3 {
+                let a = (k as f32) * 1.05;
+                r.push_tapered_limb([p[0] - a.cos() * 0.55, p[1] + 0.06, p[2] - a.sin() * 0.55], [p[0] + a.cos() * 0.55, p[1] + 0.36, p[2] + a.sin() * 0.55], 0.10, 0.08, 6, [0.32, 0.20, 0.12], 2, 2.0, 0.8, 0.0);
+            }
         }
         // Layered flickering HDR emissive flames (triggers real HDR Bloom!)
         let fl = 0.72 + (time_sec * 13.0).sin().abs() * 0.32;
@@ -900,8 +948,11 @@ pub fn draw_building(r: &mut Renderer, b: &PlacedBuilding, time_sec: f32) {
     }
 }
 
-pub fn draw_canoe(r: &mut Renderer, c: &Canoe) {
+pub fn draw_canoe(r: &mut Renderer, meshes: &MeshLib, c: &Canoe) {
     let yaw = (c.target_x - c.pos[0]).atan2(c.target_z - c.pos[2]);
+    if meshes.draw(r, "boat", [c.pos[0], c.pos[1] - 0.1, c.pos[2]], yaw, 1.35, [1.0, 1.0, 1.0], 2.0, 0.0) {
+        return;
+    }
     let hull = [0.46, 0.28, 0.14];
     r.push_ellipsoid(c.pos, [0.62, 0.30, 2.25], yaw, 0.0, 0.0, 8, 5, hull, 13, 2.0, 0.95, 0.0);
     r.push_tapered_limb(xf(c.pos, yaw, [0.0, 0.05, 1.75]), xf(c.pos, yaw, [0.0, 0.42, 2.65]), 0.36, 0.05, 5, [0.56, 0.32, 0.16], 13, 2.0, 1.0, 0.0);

@@ -286,7 +286,7 @@
     api_craft_recipe, api_pin_recipe, api_get_inventory,
     api_use_item, api_toggle_build_snap, api_cycle_build_part,
     api_select_build_part, api_rotate_build, api_demolish_building, api_trigger_chaos,
-    api_respawn,
+    api_respawn, api_load_meshes_bin,
     api_trigger_emote, api_fish_action, api_save_world_json,
     api_load_world_json, api_update_peer, api_remove_peer,
     api_get_local_sync_state, api_touch_input
@@ -520,6 +520,16 @@
     await init();
     wasmReady = true;
     connectWS();
+    // Stream real CC0 GLB baked 3D meshes (animals, palm trees, rocks, ship, bonfire, boats)
+    fetch("./assets/meshes.bin")
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => {
+        if (buf) {
+          const count = api_load_meshes_bin(new Uint8Array(buf));
+          console.log(`SHIPREKD! loaded ${count} CC0 3D meshes`);
+        }
+      })
+      .catch((err) => console.warn("meshes.bin fetch skipped:", err));
   } catch (err) {
     showFatalError(String(err?.message || err));
   }

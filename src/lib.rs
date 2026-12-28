@@ -1,9 +1,11 @@
 mod items;
+mod mesh_lib;
 mod models;
 mod renderer;
 mod world;
 
 use items::ItemRegistry;
+use mesh_lib::MeshLib;
 use renderer::{GraphicsPreset, Renderer};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -100,6 +102,7 @@ pub struct Engine {
     canvas_w: u32,
     canvas_h: u32,
     renderer: Renderer,
+    meshes: MeshLib,
     registry: ItemRegistry,
     world: WorldState,
     input: InputState,
@@ -181,6 +184,7 @@ pub fn start() -> Result<(), JsValue> {
         canvas_w: w,
         canvas_h: h,
         renderer,
+        meshes: MeshLib::empty(),
         registry,
         world,
         input: InputState::default(),
@@ -1040,8 +1044,8 @@ impl Engine {
         let t_step = self.renderer.preset.terrain_step();
         models::draw_terrain(&mut self.renderer, &self.world, cam, t_step);
 
-        // Iconic Beached Shipwreck Galleon offshore
-        models::draw_beached_galleon(&mut self.renderer);
+        // Iconic Beached Shipwreck Galleon offshore (real CC0 GLB mesh!)
+        models::draw_beached_galleon(&mut self.renderer, &self.meshes);
 
         // Organic Nature & Ancient Shrines (smart LOD cull so 1,400+ objects stay 60 FPS on iPad 9!)
         let dense = self.renderer.preset.dense_foliage();
@@ -1059,7 +1063,7 @@ impl Engine {
             if !self.renderer.in_range(r.pos) {
                 continue;
             }
-            models::draw_resource_node(&mut self.renderer, r, time_sec, dense && d2 < 65.0 * 65.0);
+            models::draw_resource_node(&mut self.renderer, &self.meshes, r, time_sec, dense && d2 < 65.0 * 65.0);
         }
 
         // Studio Buildings (Campfires, Deer Blinds, Turrets, Radar, Bunkers)
@@ -1067,7 +1071,7 @@ impl Engine {
             if !self.renderer.in_range(b.pos) {
                 continue;
             }
-            models::draw_building(&mut self.renderer, b, time_sec);
+            models::draw_building(&mut self.renderer, &self.meshes, b, time_sec);
         }
 
         // Live 3D Articulated Castaways around campfire on the southern oasis beach in Lobby mode
@@ -1096,7 +1100,7 @@ impl Engine {
 
         // Islander Canoes
         for c in &self.world.canoes {
-            models::draw_canoe(&mut self.renderer, c);
+            models::draw_canoe(&mut self.renderer, &self.meshes, c);
         }
 
         // Detailed Vehicles (Fighter Jet, Banana Jet, Helicopter, Boats)
@@ -1109,7 +1113,7 @@ impl Engine {
             if !self.renderer.in_range(e.pos) {
                 continue;
             }
-            models::draw_entity(&mut self.renderer, e, time_sec);
+            models::draw_entity(&mut self.renderer, &self.meshes, e, time_sec);
         }
 
         // Fishing bobber (glossy red/white float)
@@ -1549,6 +1553,16 @@ pub fn api_trigger_chaos(kind: &str) {
             }
         }
     });
+}
+
+#[wasm_bindgen]
+pub fn api_load_meshes_bin(bytes: &[u8]) -> u32 {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            return rc.borrow_mut().meshes.load_from_bin(bytes);
+        }
+        0
+    })
 }
 
 #[wasm_bindgen]

@@ -1,6 +1,7 @@
 node_modules/
 target/
 saves/
+assets/glb/
 Cargo.lock
 package-lock.json
 .DS_Store
