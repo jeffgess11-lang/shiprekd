@@ -1,6 +1,25 @@
 /* @ts-self-types="./shiprekd.d.ts" */
 
 /**
+ * @param {string} upgrade_id
+ * @returns {string}
+ */
+export function api_buy_upgrade(upgrade_id) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(upgrade_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.api_buy_upgrade(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * @param {number} recipe_id
  * @returns {boolean}
  */
@@ -133,6 +152,14 @@ export function api_load_world_json(json) {
  */
 export function api_pin_recipe(recipe_id) {
     wasm.api_pin_recipe(recipe_id);
+}
+
+/**
+ * @returns {boolean}
+ */
+export function api_quick_eat() {
+    const ret = wasm.api_quick_eat();
+    return ret !== 0;
 }
 
 /**
@@ -525,6 +552,9 @@ function __wbg_get_imports() {
         __wbg_shiprekd_on_hud_update_2efba2078272043c: function(arg0, arg1) {
             window.shiprekd_on_hud_update(getStringFromWasm0(arg0, arg1));
         },
+        __wbg_shiprekd_play_sfx_c65b4843d4a98e47: function(arg0, arg1) {
+            window.shiprekd_play_sfx(getStringFromWasm0(arg0, arg1));
+        },
         __wbg_static_accessor_GLOBAL_5b59c807dad946c8: function() {
             const ret = typeof global === 'undefined' ? undefined : global;
             return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
@@ -583,7 +613,7 @@ function __wbg_get_imports() {
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MouseEvent")], shim_idx: 8, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__28);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__30);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
@@ -624,8 +654,8 @@ function wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_
     wasm.wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true_(arg0, arg1, arg2);
 }
 
-function wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__28(arg0, arg1, arg2) {
-    wasm.wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__28(arg0, arg1, arg2);
+function wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__30(arg0, arg1, arg2) {
+    wasm.wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__30(arg0, arg1, arg2);
 }
 
 function wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___f64______true_(arg0, arg1, arg2) {

@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod items;
 mod mesh_lib;
 mod models;
@@ -14,7 +16,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent, WebGl2RenderingContext};
 use world::{
-    FishingState, PlacedBuilding, Projectile, ResourceKind, Vehicle, VehicleKind,
+    EntityKind, FishingState, PlacedBuilding, Projectile, ResourceKind, Vehicle, VehicleKind,
     Weather, WorldState,
 };
 
@@ -24,6 +26,8 @@ extern "C" {
     fn shiprekd_on_hud_update(json: &str);
     #[wasm_bindgen(js_namespace = window)]
     fn shiprekd_on_cutscene_end();
+    #[wasm_bindgen(js_namespace = window)]
+    fn shiprekd_play_sfx(name: &str);
 }
 
 const BUILD_CYCLE: &[&str] = &[
@@ -294,7 +298,10 @@ impl Engine {
                 self.update_player(dt);
                 let max_p = self.renderer.preset.max_particles();
                 self.world.step(dt, &self.registry, max_p);
-                let (cam, target) = self.compute_camera();
+                for sfx in self.world.drain_sfx() {
+                    shiprekd_play_sfx(sfx);
+                }
+                let (cam, target) = self.compute_camera(time_sec);
                 self.render_scene(cam, target, time_sec, false);
 
                 self.hud_accum += dt;
@@ -409,17 +416,19 @@ impl Engine {
             }
             if let Some(m) = spawned_missile {
                 self.world.projectiles.push(m);
+                self.world.play_sfx("explosion");
             }
         } else {
             let max_p = self.renderer.preset.max_particles();
             let wants_glide = !self.on_ground && self.vy < -0.6 && (self.input.keys[32] || self.input.jump_held);
             self.input.gliding = wants_glide;
+            let spd_mult = self.world.speed_mult();
             let spd = if wants_glide {
-                18.5
+                19.5 * spd_mult.min(1.4)
             } else if self.input.keys[16] {
-                13.5
+                13.5 * spd_mult
             } else {
-                8.4
+                8.6 * spd_mult
             };
             let prev_y = self.world.player_pos[1];
             self.world.player_pos[0] = (self.world.player_pos[0] + wx * spd * dt).clamp(-360.0, 360.0);
@@ -432,11 +441,13 @@ impl Engine {
             if self.world.check_jump_pad_launch() && self.vy <= 2.0 {
                 self.vy = 26.5;
                 self.on_ground = false;
+                self.world.play_sfx("launch");
                 self.world.spawn_particles(self.world.player_pos, [0.16, 0.96, 1.0], 14, 7.5, max_p);
                 self.world.push_toast("🚀 BOUNCE LAUNCH! Hold JUMP to Paraglide!");
             } else if (self.input.jump_pressed || self.input.keys[32]) && self.on_ground {
-                self.vy = 8.4;
+                self.vy = 8.4 + (self.world.spd_upgrade as f32) * 0.4;
                 self.on_ground = false;
+                self.world.play_sfx("jump");
             }
             if wants_glide {
                 self.vy = (self.vy - 4.5 * dt).max(-3.2); // Smooth Tropical Paraglider descent!
@@ -535,6 +546,7 @@ impl Engine {
                 life: 2.8,
                 col,
             });
+            self.world.play_sfx(if explosive { "explosion" } else { "shoot" });
             if stealthed {
                 self.world.push_toast("🎯 2.5× STEALTH SHOT!");
             }
@@ -567,6 +579,8 @@ impl Engine {
             }
         }
         if let Some(hp) = hit_pos {
+            self.world.play_sfx("hit");
+            self.world.screen_shake = self.world.screen_shake.max(0.08);
             self.world.spawn_particles(hp, [0.95, 0.3, 0.25], 6, 3.8, max_p);
             if stealthed {
                 self.world.push_toast("🎯 2.5× STEALTH CRIT!");
@@ -629,13 +643,16 @@ impl Engine {
         }
         if shrine_awakened {
             self.world.grant_xp(120);
-            self.world.advance_quest(4, 1, &self.registry);
-            self.world.push_toast("🗿 Shrine awakened! +120 XP & Islanders alerted!");
+            self.world.gold += 90;
+            self.world.advance_quest(6, 1, &self.registry);
+            self.world.play_sfx("quest");
+            self.world.push_toast("🗿 Shrine awakened! +120 XP, +90g & Islanders alerted!");
             self.world.spawn_canoe_raid();
         }
         if let Some((rk, _)) = res_hit {
             if rk != ResourceKind::Shrine {
                 self.world.grant_xp(12);
+                self.world.play_sfx(if rk == ResourceKind::Tree || rk == ResourceKind::BerryBush { "chop" } else { "mine" });
                 if rk == ResourceKind::Tree {
                     self.world.advance_quest(0, 2, &self.registry);
                 }
@@ -743,6 +760,7 @@ impl Engine {
             let b = self.world.buildings.remove(i);
             let wid = self.registry.id_of("wood");
             *self.world.inventory.entry(wid).or_insert(0) += 4;
+            self.world.play_sfx("demolish");
             self.world.spawn_particles(b.pos, [0.75, 0.52, 0.24], 12, 5.2, max_p);
             self.world.push_toast("💥 Demolished! (+4 Driftwood)");
         }
@@ -779,6 +797,7 @@ impl Engine {
                 self.world.push_toast("⚠️ Base grew! Smoke spotted by Islanders!");
             }
             self.world.grant_xp(25);
+            self.world.play_sfx("build");
             self.world.advance_quest(2, 1, &self.registry);
             self.world.spawn_particles(pos, [0.9, 0.85, 0.45], 6, 2.8, max_p);
             if is_blind {
@@ -797,22 +816,43 @@ impl Engine {
             return;
         }
 
-        // Open nearby Golden Supply Drop Crate!
+        // Open nearby Hidden Pirate Treasure Chest!
         let px = self.world.player_pos[0];
         let pz = self.world.player_pos[2];
+        if let Some(chest) = self.world.chests.iter_mut().find(|ch| {
+            !ch.opened && (ch.pos[0] - px).powi(2) + (ch.pos[2] - pz).powi(2) < 16.0
+        }) {
+            chest.opened = true;
+            let cpos = chest.pos;
+            self.world.gold += 120;
+            for (k, c) in [("titanium", 5), ("fuel", 5), ("relic_shard", 3), ("electronics", 4)] {
+                let id = self.registry.id_of(k);
+                *self.world.inventory.entry(id).or_insert(0) += c;
+            }
+            self.world.grant_xp(100);
+            self.world.advance_quest(3, 1, &self.registry);
+            self.world.play_sfx("quest");
+            self.world.spawn_particles(cpos, [1.0, 0.86, 0.18], 20, 7.5, max_p);
+            self.world.push_toast("🏴‍☠️ PIRATE CHEST! +120 Gold, +100 XP & Rare Tech!");
+            return;
+        }
+
+        // Open nearby Golden Supply Drop Crate!
         if let Some(idx) = self.world.supply_drops.iter().position(|sd| {
             sd.landed && (sd.pos[0] - px).powi(2) + (sd.pos[2] - pz).powi(2) < 16.0
         }) {
             let sd = self.world.supply_drops.remove(idx);
+            self.world.gold += 100;
             for (k, c) in [("titanium", 6), ("fuel", 6), ("electronics", 6), ("relic_shard", 3), ("special_banana_launcher", 1)] {
                 let id = self.registry.id_of(k);
                 *self.world.inventory.entry(id).or_insert(0) += c;
             }
             self.world.equipped_weapon = Some(self.registry.id_of("special_banana_launcher"));
             self.world.grant_xp(80);
-            self.world.advance_quest(3, 1, &self.registry);
+            self.world.advance_quest(4, 1, &self.registry);
+            self.world.play_sfx("quest");
             self.world.spawn_particles(sd.pos, [1.0, 0.86, 0.20], 18, 7.5, max_p);
-            self.world.push_toast("🎁 SUPPLY DROP! Equipped Tactical Banana Launcher + Titanium!");
+            self.world.push_toast("🎁 SUPPLY DROP! +100g + Tactical Banana Launcher!");
             return;
         }
 
@@ -832,6 +872,8 @@ impl Engine {
                     col: [1.0, 0.62, 0.12],
                 });
             }
+            self.world.play_sfx("explosion");
+            self.world.screen_shake = self.world.screen_shake.max(0.24);
             self.world.spawn_particles([cannon.pos[0], cannon.pos[1] + 1.4, cannon.pos[2]], [1.0, 0.55, 0.12], 14, 6.0, max_p);
             self.world.push_toast("💣 BOOM! Triple Coconut Mortar Barrage!");
             return;
@@ -868,8 +910,14 @@ impl Engine {
         }
     }
 
-    fn compute_camera(&self) -> ([f32; 3], [f32; 3]) {
-        let p = self.world.player_pos;
+    fn compute_camera(&self, time_sec: f32) -> ([f32; 3], [f32; 3]) {
+        let mut p = self.world.player_pos;
+        if self.world.screen_shake > 0.005 {
+            let amp = self.world.screen_shake * 0.42;
+            p[0] += (time_sec * 47.0).sin() * amp;
+            p[1] += (time_sec * 61.0).cos() * amp;
+            p[2] += (time_sec * 53.0).sin() * amp;
+        }
         let yaw = self.world.player_yaw;
         let pitch = self.world.player_pitch;
         if self.world.active_vehicle.is_some() {
@@ -965,7 +1013,7 @@ impl Engine {
         }
 
         self.renderer.flush_batch(0, 0);
-        self.renderer.end_frame(self.canvas_w as i32, self.canvas_h as i32);
+        self.renderer.end_frame(self.canvas_w as i32, self.canvas_h as i32, 0.0, 0.0, time_sec);
     }
 
     fn render_scene(&mut self, cam: [f32; 3], target: [f32; 3], time_sec: f32, _unused: bool) {
@@ -1044,8 +1092,16 @@ impl Engine {
         let t_step = self.renderer.preset.terrain_step();
         models::draw_terrain(&mut self.renderer, &self.world, cam, t_step);
 
-        // Iconic Beached Shipwreck Galleon offshore (real CC0 GLB mesh!)
+        // Iconic Beached Shipwreck Galleon offshore (real CC0 GLB mesh!) + World Landmarks
         models::draw_beached_galleon(&mut self.renderer, &self.meshes);
+        models::draw_world_landmarks(&mut self.renderer, &self.world, time_sec);
+
+        // Hidden Pirate Treasure Chests
+        for ch in &self.world.chests {
+            if self.renderer.in_range(ch.pos) {
+                models::draw_treasure_chest(&mut self.renderer, ch, time_sec);
+            }
+        }
 
         // Organic Nature & Ancient Shrines (smart LOD cull so 1,400+ objects stay 60 FPS on iPad 9!)
         let dense = self.renderer.preset.dense_foliage();
@@ -1137,6 +1193,11 @@ impl Engine {
             self.renderer.push_ellipsoid(p.pos, [0.18, 0.18, 0.38], 0.0, 0.0, 0.0, 6, 4, p.col, 10, 7.0, 1.0, 2.4);
         }
 
+        // First-person Paraglider palm-leaf canopy when gliding!
+        if self.mode == GameMode::Playing && self.input.gliding && self.world.active_vehicle.is_none() && !self.world.player_dead {
+            models::draw_paraglider_canopy(&mut self.renderer, cam, self.world.player_yaw, self.world.player_pitch);
+        }
+
         // First-person held tool/weapon viewmodel (swings on attack!)
         if self.mode == GameMode::Playing && self.world.active_vehicle.is_none() && !self.world.player_dead && !self.input.build_mode {
             let wkey = self
@@ -1184,7 +1245,14 @@ impl Engine {
             self.renderer.flush_batch(0, 2);
         }
 
-        self.renderer.end_frame(self.canvas_w as i32, self.canvas_h as i32);
+        let underwater = if cam[1] < -0.25 { 1.0 } else { 0.0 };
+        self.renderer.end_frame(
+            self.canvas_w as i32,
+            self.canvas_h as i32,
+            underwater,
+            self.world.damage_flash,
+            time_sec,
+        );
     }
 
     fn emit_hud(&mut self) {
@@ -1194,24 +1262,54 @@ impl Engine {
             .and_then(|rid| self.registry.recipe_view_by_id(rid, &self.world.inventory));
         let toasts = self.world.drain_toasts();
         let has_radar = self.world.has_radar_tower();
-        let blips = if has_radar { self.world.radar_blips() } else { Vec::new() };
-        let wep_name = self
+        let blips = self.world.radar_blips(); // Always-on Island Minimap!
+        let (wep_name, wep_key) = self
             .world
             .equipped_weapon
             .and_then(|id| self.registry.items.get(id as usize))
-            .map(|d| d.name.clone());
+            .map(|d| (Some(d.name.clone()), d.key.clone()))
+            .unwrap_or((None, "crude_wood_axe".into()));
         let veh_kind = self
             .world
             .active_vehicle
             .and_then(|vid| self.world.vehicles.iter().find(|v| v.id == vid))
             .map(|v| format!("{:?}", v.kind));
 
+        // Find nearest active World Boss for Top Boss Health Bar!
+        let px = self.world.player_pos[0];
+        let pz = self.world.player_pos[2];
+        let boss = self
+            .world
+            .entities
+            .iter()
+            .filter(|e| matches!(e.kind, EntityKind::MegaCrabzilla | EntityKind::VolcanoTitan | EntityKind::IslanderWarlord))
+            .min_by(|a, b| {
+                let da = (a.pos[0] - px).powi(2) + (a.pos[2] - pz).powi(2);
+                let db = (b.pos[0] - px).powi(2) + (b.pos[2] - pz).powi(2);
+                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|b| {
+                let bname = match b.kind {
+                    EntityKind::MegaCrabzilla => "🦀 MEGA CRABZILLA",
+                    EntityKind::VolcanoTitan => "🌋 VOLCANO TITAN",
+                    EntityKind::IslanderWarlord => "👑 ISLANDER WARLORD",
+                    _ => "BOSS",
+                };
+                serde_json::json!({ "name": bname, "hp": b.hp.round(), "max_hp": b.max_hp.round() })
+            });
+
         let (q_title, q_prog, q_goal) = self.world.current_quest_info();
+        let food_count = self.world.count_food_items(&self.registry);
         let json = serde_json::json!({
             "world_id": self.world.world_id,
             "hp": self.world.player_hp.round(),
             "max_hp": self.world.max_player_hp().round(),
             "hunger": self.world.player_hunger.round(),
+            "gold": self.world.gold,
+            "dmg_upgrade": self.world.dmg_upgrade,
+            "spd_upgrade": self.world.spd_upgrade,
+            "hp_upgrade": self.world.hp_upgrade,
+            "food_count": food_count,
             "day": self.world.day,
             "weather": format!("{:?}", self.world.weather),
             "alert": (self.world.islander_alert * 100.0).round(),
@@ -1225,10 +1323,13 @@ impl Engine {
             "fishing": format!("{:?}", self.world.fishing_state),
             "item_count": self.registry.items.len(),
             "weapon": wep_name,
+            "weapon_key": wep_key,
+            "player_yaw": self.world.player_yaw,
             "pinned": pinned,
             "toasts": toasts,
             "has_radar": has_radar,
             "blips": blips,
+            "boss": boss,
             "shrines": self.world.shrines_activated,
             "crab_rave": self.world.is_crab_rave_active(),
             "preset": self.renderer.preset.as_str(),
@@ -1424,8 +1525,10 @@ pub fn api_use_item(item_id: u32) -> String {
                     if let Some(c) = eng.world.inventory.get_mut(&item_id) {
                         *c -= 1;
                     }
-                    eng.world.player_hp = (eng.world.player_hp + def.heal).min(100.0);
+                    let max_hp = eng.world.max_player_hp();
+                    eng.world.player_hp = (eng.world.player_hp + def.heal).min(max_hp);
                     eng.world.player_hunger = (eng.world.player_hunger + def.hunger).min(100.0);
+                    eng.world.play_sfx("eat");
                     let m = format!("Ate {} (+{} HP)", def.name, def.heal as i32);
                     eng.world.push_toast(m.clone());
                     return m;
@@ -1555,17 +1658,142 @@ pub fn api_demolish_building() {
 }
 
 #[wasm_bindgen]
+pub fn api_quick_eat() -> bool {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            let mut eng = rc.borrow_mut();
+            let eng = &mut *eng;
+            eng.input.build_mode = false;
+            let ate = eng.world.eat_best_food(&eng.registry);
+            eng.emit_hud();
+            return ate;
+        }
+        false
+    })
+}
+
+#[wasm_bindgen]
+pub fn api_buy_upgrade(upgrade_id: &str) -> String {
+    ENGINE.with(|e| {
+        if let Some(rc) = e.borrow().as_ref() {
+            let mut eng = rc.borrow_mut();
+            let eng = &mut *eng;
+            let cost = match upgrade_id {
+                "dmg" => 80 + eng.world.dmg_upgrade * 45,
+                "spd" => 80 + eng.world.spd_upgrade * 45,
+                "hp" => 90 + eng.world.hp_upgrade * 45,
+                "feast" => 50,
+                "minigun" => 180,
+                "launcher" => 240,
+                "jet" => 350,
+                "banana_jet" => 500,
+                _ => return "Unknown upgrade".into(),
+            };
+            if eng.world.gold < cost {
+                return format!("Need {}g (you have {}g)", cost, eng.world.gold);
+            }
+            eng.world.gold -= cost;
+            let msg = match upgrade_id {
+                "dmg" => {
+                    eng.world.dmg_upgrade += 1;
+                    format!("⚔️ Weapon Damage Lv.{} (+25% DMG)!", eng.world.dmg_upgrade)
+                }
+                "spd" => {
+                    eng.world.spd_upgrade += 1;
+                    format!("⚡ Island Speed Lv.{} (+18% SPD)!", eng.world.spd_upgrade)
+                }
+                "hp" => {
+                    eng.world.hp_upgrade += 1;
+                    let mhp = eng.world.max_player_hp();
+                    eng.world.player_hp = mhp;
+                    format!("❤️ Max Health Lv.{} ({} HP)!", eng.world.hp_upgrade, mhp as u32)
+                }
+                "feast" => {
+                    let fid = eng.registry.id_of("stew_bear");
+                    *eng.world.inventory.entry(fid).or_insert(0) += 4;
+                    let mhp = eng.world.max_player_hp();
+                    eng.world.player_hp = mhp;
+                    eng.world.player_hunger = 100.0;
+                    "🍖 Island Feast! Full HP + 4 Bear Stews!".into()
+                }
+                "minigun" => {
+                    let wid = eng.registry.id_of("special_coconut_minigun");
+                    *eng.world.inventory.entry(wid).or_insert(0) += 1;
+                    eng.world.equipped_weapon = Some(wid);
+                    "🥥 Equipped Coconut Minigun!".into()
+                }
+                "launcher" => {
+                    let wid = eng.registry.id_of("special_shark_launcher");
+                    *eng.world.inventory.entry(wid).or_insert(0) += 1;
+                    eng.world.equipped_weapon = Some(wid);
+                    "🦈 Equipped Shark Launcher!".into()
+                }
+                "jet" | "banana_jet" => {
+                    let kind = if upgrade_id == "banana_jet" {
+                        VehicleKind::BananaJet
+                    } else {
+                        VehicleKind::FighterJet
+                    };
+                    let id = (eng.world.vehicles.len() as u32) + 1;
+                    let pos = [
+                        eng.world.player_pos[0] + eng.world.player_yaw.sin() * 6.0,
+                        eng.world.player_pos[1] + 1.5,
+                        eng.world.player_pos[2] - eng.world.player_yaw.cos() * 6.0,
+                    ];
+                    eng.world.vehicles.push(Vehicle {
+                        id,
+                        kind,
+                        pos,
+                        vel: [0.0; 3],
+                        yaw: eng.world.player_yaw,
+                        pitch: 0.0,
+                        roll: 0.0,
+                        hp: 450.0,
+                    });
+                    if kind == VehicleKind::BananaJet {
+                        "🍌✈️ Tactical Banana Jet delivered nearby!".into()
+                    } else {
+                        "✈️ Fighter Jet delivered nearby!".into()
+                    }
+                }
+                _ => "Purchased!".into(),
+            };
+            eng.world.play_sfx("quest");
+            eng.world.advance_quest(5, 1, &eng.registry);
+            eng.world.push_toast(msg.clone());
+            eng.emit_hud();
+            return msg;
+        }
+        "".into()
+    })
+}
+
+#[wasm_bindgen]
 pub fn api_trigger_chaos(kind: &str) {
     ENGINE.with(|e| {
         if let Some(rc) = e.borrow().as_ref() {
             let mut eng = rc.borrow_mut();
             let max_p = eng.renderer.preset.max_particles();
             match kind {
-                "firework" => eng.world.launch_firework(max_p),
-                "supply_drop" => eng.world.spawn_supply_drop(),
-                "crabzilla" => eng.world.spawn_crabzilla(),
+                "firework" => {
+                    eng.world.launch_firework(max_p);
+                    eng.world.play_sfx("firework");
+                }
+                "supply_drop" => {
+                    eng.world.spawn_supply_drop();
+                    eng.world.play_sfx("quest");
+                }
+                "crabzilla" => {
+                    eng.world.spawn_crabzilla();
+                    eng.world.play_sfx("explosion");
+                }
+                "titan" => {
+                    eng.world.spawn_volcano_titan();
+                    eng.world.play_sfx("explosion");
+                }
                 _ => {}
             }
+            eng.emit_hud();
         }
     });
 }

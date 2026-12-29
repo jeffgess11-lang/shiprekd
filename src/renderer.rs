@@ -154,6 +154,9 @@ pub struct Renderer {
     u_quad_tex: Option<WebGlUniformLocation>,
     u_quad_bloom: Option<WebGlUniformLocation>,
     u_quad_bloom_str: Option<WebGlUniformLocation>,
+    u_quad_underwater: Option<WebGlUniformLocation>,
+    u_quad_damage: Option<WebGlUniformLocation>,
+    u_quad_time: Option<WebGlUniformLocation>,
     pub fbo_w: i32,
     pub fbo_h: i32,
     bloom_w: i32,
@@ -186,6 +189,8 @@ impl Renderer {
         uniform mat4 u_mvp;
         uniform mat4 u_light_vp;
         uniform float u_jitter;
+        uniform float u_time;
+        uniform float u_water_mode;
         out vec3 v_col;
         out vec2 v_uv;
         out vec3 v_norm;
@@ -194,7 +199,11 @@ impl Renderer {
         out vec4 v_shadow_coord;
         out vec3 v_world_pos;
         void main() {
-            vec4 clip = u_mvp * vec4(a_pos, 1.0);
+            vec3 pos = a_pos;
+            if (u_water_mode > 0.5) {
+                pos.y += sin(pos.x * 0.14 + u_time * 2.1) * cos(pos.z * 0.12 + u_time * 1.6) * 0.22;
+            }
+            vec4 clip = u_mvp * vec4(pos, 1.0);
             if (u_jitter > 0.5) {
                 float grid = 220.0;
                 float w = max(clip.w, 0.001);
@@ -206,8 +215,8 @@ impl Renderer {
             v_norm = a_norm;
             v_mat = a_mat;
             v_depth = clip.w;
-            v_shadow_coord = u_light_vp * vec4(a_pos, 1.0);
-            v_world_pos = a_pos;
+            v_shadow_coord = u_light_vp * vec4(pos, 1.0);
+            v_world_pos = pos;
         }"#;
 
         let scene_fs = r#"#version 300 es
@@ -586,13 +595,16 @@ impl Renderer {
             gl_Position = vec4(a_pos, 0.0, 1.0);
         }"#;
 
-        // Stage 5: HDR Bloom Composite + Crisp Retro Pixel-Ink Edge Outline + ACES Filmic Tone Mapping
+        // Stage 5: HDR Bloom Composite + Crisp Retro Pixel-Ink Edge Outline + Underwater & Damage FX + ACES Filmic
         let quad_fs = r#"#version 300 es
         precision highp float;
         in vec2 v_uv;
         uniform sampler2D u_tex;
         uniform sampler2D u_bloom;
         uniform float u_bloom_str;
+        uniform float u_underwater;
+        uniform float u_damage;
+        uniform float u_time;
         out vec4 out_col;
 
         vec3 acesFilm(vec3 x) {
@@ -600,27 +612,43 @@ impl Renderer {
         }
 
         void main() {
+            vec2 uv = v_uv;
+            if (u_underwater > 0.05) {
+                uv.x += sin(uv.y * 22.0 + u_time * 3.8) * 0.0045 * u_underwater;
+                uv.y += cos(uv.x * 18.0 + u_time * 3.1) * 0.0035 * u_underwater;
+                uv = clamp(uv, vec2(0.001), vec2(0.999));
+            }
             vec2 px = 1.0 / vec2(textureSize(u_tex, 0));
-            vec3 enc = texture(u_tex, v_uv).rgb;
+            vec3 enc = texture(u_tex, uv).rgb;
             vec3 col = enc / max(1.0 - enc * 0.35, 0.08);
 
             // Subtle crisp retro pixel-art ink outline on sharp silhouette/albedo edges
-            vec3 cL = texture(u_tex, v_uv - vec2(px.x, 0.0)).rgb;
-            vec3 cR = texture(u_tex, v_uv + vec2(px.x, 0.0)).rgb;
-            vec3 cU = texture(u_tex, v_uv + vec2(0.0, px.y)).rgb;
-            vec3 cD = texture(u_tex, v_uv - vec2(0.0, px.y)).rgb;
+            vec3 cL = texture(u_tex, uv - vec2(px.x, 0.0)).rgb;
+            vec3 cR = texture(u_tex, uv + vec2(px.x, 0.0)).rgb;
+            vec3 cU = texture(u_tex, uv + vec2(0.0, px.y)).rgb;
+            vec3 cD = texture(u_tex, uv - vec2(0.0, px.y)).rgb;
             float edge = length(cR - cL) + length(cU - cD);
             float ink = smoothstep(0.26, 0.58, edge) * 0.44;
             col = mix(col, vec3(0.04, 0.03, 0.025), ink);
 
             if (u_bloom_str > 0.01) {
-                vec3 bl = texture(u_bloom, v_uv).rgb;
+                vec3 bl = texture(u_bloom, uv).rgb;
                 col += bl * u_bloom_str;
+            }
+            // Underwater turquoise caustics tint
+            if (u_underwater > 0.05) {
+                col = mix(col, col * vec3(0.42, 0.92, 1.02) + vec3(0.02, 0.14, 0.18), 0.52 * u_underwater);
             }
             // ACES Filmic Tone Mapping + warm vibrant tropical punch
             col = acesFilm(col * 1.12);
-            float vig = 1.0 - dot(v_uv - 0.5, v_uv - 0.5) * 0.24;
+            float dist2 = dot(v_uv - 0.5, v_uv - 0.5);
+            float vig = 1.0 - dist2 * 0.24;
             col *= vig;
+            // Damage crimson edge vignette flash
+            if (u_damage > 0.01) {
+                float edgeMask = smoothstep(0.10, 0.46, dist2);
+                col = mix(col, vec3(0.95, 0.08, 0.06), edgeMask * clamp(u_damage, 0.0, 0.85));
+            }
             out_col = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.15)), 1.0);
         }"#;
 
@@ -732,6 +760,9 @@ impl Renderer {
         let u_quad_tex = gl.get_uniform_location(&quad_prog, "u_tex");
         let u_quad_bloom = gl.get_uniform_location(&quad_prog, "u_bloom");
         let u_quad_bloom_str = gl.get_uniform_location(&quad_prog, "u_bloom_str");
+        let u_quad_underwater = gl.get_uniform_location(&quad_prog, "u_underwater");
+        let u_quad_damage = gl.get_uniform_location(&quad_prog, "u_damage");
+        let u_quad_time = gl.get_uniform_location(&quad_prog, "u_time");
 
         let mut r = Self {
             gl,
@@ -784,6 +815,9 @@ impl Renderer {
             u_quad_tex,
             u_quad_bloom,
             u_quad_bloom_str,
+            u_quad_underwater,
+            u_quad_damage,
+            u_quad_time,
             fbo_w: 960,
             fbo_h: 540,
             bloom_w: 480,
@@ -1332,7 +1366,7 @@ impl Renderer {
         self.batch_buf.clear();
     }
 
-    pub fn end_frame(&self, canvas_w: i32, canvas_h: i32) {
+    pub fn end_frame(&self, canvas_w: i32, canvas_h: i32, underwater: f32, damage_flash: f32, time_sec: f32) {
         let gl = &self.gl;
         gl.disable(GL::DEPTH_TEST);
         gl.bind_vertex_array(Some(&self.quad_vao));
@@ -1360,7 +1394,7 @@ impl Renderer {
             gl.draw_arrays(GL::TRIANGLES, 0, 6);
         }
 
-        // Final Composite: NEAREST retro upscale + LINEAR HDR Bloom + ACES Filmic Tone Mapping
+        // Final Composite: NEAREST retro upscale + LINEAR HDR Bloom + Underwater/Damage FX + ACES Filmic
         gl.bind_framebuffer(GL::FRAMEBUFFER, None);
         gl.viewport(0, 0, canvas_w.max(1), canvas_h.max(1));
         gl.use_program(Some(&self.quad_prog));
@@ -1382,6 +1416,9 @@ impl Renderer {
                 0.0
             },
         );
+        gl.uniform1f(self.u_quad_underwater.as_ref(), underwater);
+        gl.uniform1f(self.u_quad_damage.as_ref(), damage_flash);
+        gl.uniform1f(self.u_quad_time.as_ref(), time_sec);
         gl.draw_arrays(GL::TRIANGLES, 0, 6);
         gl.enable(GL::DEPTH_TEST);
     }

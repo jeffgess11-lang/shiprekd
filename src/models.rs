@@ -1,8 +1,8 @@
 use crate::mesh_lib::MeshLib;
 use crate::renderer::Renderer;
 use crate::world::{
-    Canoe, Entity, EntityKind, PlacedBuilding, ResourceKind, ResourceNode, SupplyDrop, Vehicle,
-    VehicleKind, WorldState,
+    Canoe, Entity, EntityKind, PlacedBuilding, ResourceKind, ResourceNode, SupplyDrop,
+    TreasureChest, Vehicle, VehicleKind, WorldState,
 };
 
 #[inline]
@@ -365,23 +365,27 @@ pub fn draw_entity(r: &mut Renderer, meshes: &MeshLib, e: &Entity, time_sec: f32
             EntityKind::Deer => draw_deer(r, e, yaw, gait),
             EntityKind::Wolf => draw_wolf(r, e, yaw, gait),
             EntityKind::Bear => draw_bear(r, e, yaw, gait),
-            EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => {
+            EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner | EntityKind::IslanderWarlord => {
                 draw_islander(r, e, yaw, gait)
             }
             EntityKind::MegaCrabzilla => draw_crabzilla(r, e, yaw, gait, time_sec),
+            EntityKind::VolcanoTitan => draw_volcano_titan(r, e, yaw, gait, time_sec),
         }
     }
 
     // Floating 3D Health Bar above damaged wildlife or Boss!
-    if e.hp < e.max_hp || e.kind == EntityKind::MegaCrabzilla {
+    let is_boss = matches!(e.kind, EntityKind::MegaCrabzilla | EntityKind::VolcanoTitan | EntityKind::IslanderWarlord);
+    if e.hp < e.max_hp || is_boss {
         let ratio = (e.hp / e.max_hp.max(1.0)).clamp(0.0, 1.0);
         let bar_y = match e.kind {
+            EntityKind::VolcanoTitan => e.pos[1] + 5.2,
             EntityKind::MegaCrabzilla => e.pos[1] + 3.4,
+            EntityKind::IslanderWarlord => e.pos[1] + 3.0,
             EntityKind::Bear => e.pos[1] + 2.6,
             EntityKind::Deer | EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => e.pos[1] + 2.35,
             _ => e.pos[1] + 1.55,
         };
-        let half_w = if e.kind == EntityKind::MegaCrabzilla { 1.45 } else { 0.62 };
+        let half_w = if is_boss { 1.45 } else { 0.62 };
         // Dark backing bar
         r.push_box_mat([e.pos[0], bar_y, e.pos[2]], [half_w + 0.04, 0.09, 0.06], [0.08, 0.08, 0.10], 15, 7.0, 1.0, 0.2);
         // Active HP fill (green -> gold -> red)
@@ -399,7 +403,9 @@ pub fn draw_entity(r: &mut Renderer, meshes: &MeshLib, e: &Entity, time_sec: f32
 
     if e.pos[1] > -0.15 {
         let sr = match e.kind {
-            EntityKind::Bear => 1.1,
+            EntityKind::VolcanoTitan => 2.2,
+            EntityKind::MegaCrabzilla => 1.8,
+            EntityKind::IslanderWarlord | EntityKind::Bear => 1.15,
             EntityKind::Deer | EntityKind::Boar | EntityKind::Wolf => 0.72,
             _ => 0.52,
         };
@@ -524,6 +530,148 @@ fn draw_crabzilla(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32, time_sec: f
             );
         }
     }
+}
+
+fn draw_volcano_titan(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32, time_sec: f32) {
+    let p = e.pos;
+    let obsidian = if e.hurt_timer > 0.0 { [0.85, 0.32, 0.24] } else { [0.16, 0.14, 0.18] };
+    let magma = [1.0, 0.36, 0.06];
+    let core_pulse = 2.0 + (time_sec * 6.0).sin().abs() * 1.1;
+
+    // Massive obsidian legs
+    for side in [-1.0f32, 1.0] {
+        let sw = gait * side * 0.48;
+        r.push_tapered_limb(
+            xf([p[0], p[1] + 1.7, p[2]], yaw, [side * 0.68, 0.0, 0.0]),
+            xf([p[0], p[1] + 0.08, p[2]], yaw, [side * 0.76, 0.0, sw]),
+            0.46, 0.38, 6, obsidian, 4, 0.0, 0.85, 0.0,
+        );
+    }
+    // Towering volcanic torso + glowing molten magma core + shoulder spikes
+    r.push_ellipsoid([p[0], p[1] + 2.65, p[2]], [1.35, 1.38, 0.96], yaw, 0.0, 0.0, 9, 6, obsidian, 4, 0.0, 0.9, 0.05);
+    r.push_ellipsoid(xf([p[0], p[1] + 2.65, p[2]], yaw, [0.0, 0.0, 0.68]), [0.56, 0.62, 0.38], yaw, 0.0, 0.0, 7, 5, magma, 10, 7.0, 1.0, core_pulse);
+    for side in [-1.0f32, 1.0] {
+        // Jagged obsidian shoulder pauldrons + magma vents
+        let sh = xf([p[0], p[1] + 3.45, p[2]], yaw, [side * 1.45, 0.0, 0.0]);
+        r.push_tapered_limb(sh, xf([p[0], p[1] + 4.45, p[2]], yaw, [side * 1.85, 0.0, -0.15]), 0.48, 0.08, 5, obsidian, 4, 0.0, 0.95, 0.0);
+        // Giant slamming lava-veined fists
+        let slam = (time_sec * 3.5 + side).sin() * 0.45;
+        let fist = xf([p[0], p[1] + 1.55 + slam, p[2]], yaw, [side * 1.85, 0.0, 0.85]);
+        r.push_tapered_limb(sh, fist, 0.38, 0.44, 6, obsidian, 4, 0.0, 0.9, 0.0);
+        r.push_ellipsoid(fist, [0.52, 0.52, 0.52], yaw, 0.0, 0.0, 6, 4, magma, 10, 7.0, 1.0, 1.6);
+    }
+    // Horned volcanic head + burning eyes
+    let head = [p[0], p[1] + 4.18, p[2]];
+    r.push_ellipsoid(head, [0.64, 0.58, 0.62], yaw, 0.0, 0.0, 7, 5, obsidian, 4, 0.0, 1.0, 0.0);
+    for side in [-1.0f32, 1.0] {
+        r.push_ellipsoid(xf(head, yaw, [side * 0.24, 0.08, 0.55]), [0.14, 0.08, 0.08], yaw, 0.0, 0.0, 5, 4, [1.0, 0.86, 0.18], 15, 7.0, 1.0, 2.8);
+        r.push_tapered_limb(xf(head, yaw, [side * 0.38, 0.32, 0.0]), xf(head, yaw, [side * 0.88, 1.05, 0.25]), 0.16, 0.03, 5, magma, 10, 7.0, 1.0, 1.4);
+    }
+}
+
+pub fn draw_treasure_chest(r: &mut Renderer, ch: &TreasureChest, time_sec: f32) {
+    let p = ch.pos;
+    let wood = [0.46, 0.26, 0.12];
+    let gold = [1.0, 0.82, 0.16];
+    let shimmer = if ch.opened { 0.1 } else { 1.2 + (time_sec * 5.0).sin().abs() * 0.9 };
+    // Lower chest box + golden corner straps
+    r.push_box_mat([p[0], p[1] + 0.02, p[2]], [0.64, 0.34, 0.44], wood, 7, 2.0, 0.92, 0.0);
+    r.push_box_mat([p[0] - 0.56, p[1] + 0.02, p[2]], [0.09, 0.36, 0.46], gold, 8, 4.0, 1.0, 0.2);
+    r.push_box_mat([p[0] + 0.56, p[1] + 0.02, p[2]], [0.09, 0.36, 0.46], gold, 8, 4.0, 1.0, 0.2);
+    // Lid (flipped open if looted, closed with glowing gold lock + beacon sparkle if unopened!)
+    if ch.opened {
+        r.push_oriented_box_mat([p[0], p[1] + 0.56, p[2] - 0.48], [0.64, 0.16, 0.42], 0.0, -1.15, 0.0, wood, 7, 2.0, 0.9, 0.0);
+    } else {
+        r.push_box_mat([p[0], p[1] + 0.44, p[2]], [0.66, 0.16, 0.46], wood, 7, 2.0, 0.98, 0.0);
+        r.push_box_mat([p[0], p[1] + 0.32, p[2] + 0.46], [0.14, 0.14, 0.05], gold, 8, 7.0, 1.0, shimmer);
+        // Subtle vertical golden treasure glint beam so explorers can spot it nearby
+        r.push_tapered_limb([p[0], p[1] + 0.62, p[2]], [p[0], p[1] + 4.2, p[2]], 0.10, 0.02, 5, gold, 15, 7.0, 1.0, shimmer);
+    }
+    r.push_blob_shadow(p[0], p[1] - 0.34, p[2], 0.72);
+}
+
+pub fn draw_world_landmarks(r: &mut Renderer, world: &WorldState, time_sec: f32) {
+    // 1. Crashed Cargo Plane Wreckage on the Western Jungle Plateau (-122, y, 28)
+    let px = -122.0f32;
+    let pz = 28.0f32;
+    if r.in_range([px, 12.0, pz]) {
+        let py = world.terrain_height(px, pz);
+        let hull = [0.76, 0.78, 0.80];
+        let stripe = [0.88, 0.26, 0.18];
+        let yaw = 0.62;
+        // Broken main fuselage tilted into the jungle dirt
+        r.push_ellipsoid([px, py + 1.5, pz], [1.65, 1.55, 6.2], yaw, 0.12, -0.22, 10, 6, hull, 8, 4.0, 0.95, 0.0);
+        r.push_ellipsoid(xf([px, py + 1.65, pz], yaw, [0.0, 0.0, -4.6]), [1.2, 1.0, 1.8], yaw, 0.14, -0.22, 8, 5, [0.16, 0.34, 0.48], 15, 6.0, 1.0, 0.0);
+        // Tilted snapped wings + red tail stabilizer
+        r.push_oriented_box_mat(xf([px, py + 1.35, pz], yaw, [4.6, 0.4, 0.2]), [3.8, 0.18, 1.45], yaw, 0.08, -0.35, hull, 8, 4.0, 0.92, 0.0);
+        r.push_oriented_box_mat(xf([px, py + 0.85, pz], yaw, [-4.2, -0.2, 0.8]), [3.2, 0.18, 1.35], yaw + 0.25, -0.12, 0.28, stripe, 8, 4.0, 0.90, 0.0);
+        r.push_oriented_box_mat(xf([px, py + 3.2, pz], yaw, [0.0, 0.0, 5.2]), [0.18, 2.2, 1.4], yaw, 0.1, -0.22, stripe, 8, 4.0, 1.0, 0.0);
+        // Glowing emergency distress beacon on plane tail!
+        let blink = if (time_sec * 3.2).sin() > 0.2 { 2.6 } else { 0.2 };
+        r.push_ellipsoid(xf([px, py + 5.2, pz], yaw, [0.0, 0.0, 5.2]), [0.22, 0.22, 0.22], 0.0, 0.0, 0.0, 5, 4, [1.0, 0.22, 0.14], 15, 7.0, 1.0, blink);
+    }
+
+    // 2. Colorful Tropical Coral Reef Clusters in the Southern Turquoise Lagoon
+    let corals: [([f32; 2], [f32; 3]); 10] = [
+        ([-14.0, 204.0], [0.98, 0.36, 0.56]),
+        ([4.0, 212.0], [0.98, 0.62, 0.18]),
+        ([24.0, 208.0], [0.68, 0.32, 0.96]),
+        ([-26.0, 214.0], [0.22, 0.92, 0.72]),
+        ([36.0, 202.0], [0.98, 0.42, 0.32]),
+        ([-6.0, 218.0], [0.96, 0.82, 0.20]),
+        ([18.0, 218.0], [0.96, 0.30, 0.66]),
+        ([-38.0, 205.0], [0.34, 0.86, 0.96]),
+        ([44.0, 212.0], [0.96, 0.52, 0.22]),
+        ([10.0, 224.0], [0.76, 0.38, 0.98]),
+    ];
+    for (i, ([cx, cz], col)) in corals.iter().enumerate() {
+        let cy = world.terrain_height(*cx, *cz).min(-0.65);
+        if !r.in_range([*cx, cy, *cz]) {
+            continue;
+        }
+        for b in 0..3 {
+            let a = (i as f32) * 1.1 + (b as f32) * 2.1;
+            let p0 = [*cx, cy - 0.2, *cz];
+            let p1 = [*cx + a.cos() * 0.75, cy + 0.85 + (b as f32) * 0.18, *cz + a.sin() * 0.75];
+            r.push_tapered_limb(p0, p1, 0.22, 0.12, 5, *col, 15, 1.0, 0.95, 0.18);
+        }
+    }
+
+    // 3. Ancient Carved Stone Ruin Arches at Oasis Overlook & Volcano Gateway
+    let arches: [([f32; 2], f32); 3] = [
+        ([-32.0, 144.0], 0.42),
+        ([38.0, 138.0], -0.35),
+        ([0.0, -76.0], 0.0),
+    ];
+    for ([ax, az], yaw) in arches {
+        let ay = world.terrain_height(ax, az);
+        if !r.in_range([ax, ay, az]) {
+            continue;
+        }
+        let stone = [0.46, 0.45, 0.48];
+        let moss = [0.24, 0.54, 0.22];
+        // Left & right weathered stone pillars + carved lintel crossbar
+        r.push_oriented_box_mat(xf([ax, ay + 2.4, az], yaw, [-2.4, 0.0, 0.0]), [0.55, 2.6, 0.55], yaw, 0.0, 0.04, stone, 4, 0.0, 0.9, 0.0);
+        r.push_oriented_box_mat(xf([ax, ay + 2.4, az], yaw, [2.4, 0.0, 0.0]), [0.55, 2.6, 0.55], yaw, 0.0, -0.04, stone, 4, 0.0, 0.9, 0.0);
+        r.push_oriented_box_mat(xf([ax, ay + 5.1, az], yaw, [0.0, 0.0, 0.0]), [3.2, 0.52, 0.68], yaw, 0.0, 0.0, stone, 6, 0.0, 0.96, 0.08);
+        r.push_oriented_box_mat(xf([ax, ay + 5.65, az], yaw, [0.4, 0.0, 0.0]), [1.8, 0.16, 0.62], yaw, 0.0, 0.0, moss, 5, 1.0, 0.95, 0.0);
+    }
+}
+
+pub fn draw_paraglider_canopy(r: &mut Renderer, cam: [f32; 3], yaw: f32, pitch: f32) {
+    let (sy, cy) = yaw.sin_cos();
+    let fwd = [sy, 0.0, -cy];
+    let right = [cy, 0.0, sy];
+    let top = [cam[0] + fwd[0] * 0.55, cam[1] + 1.15 - pitch * 0.25, cam[2] + fwd[2] * 0.55];
+    let leaf = [0.22, 0.66, 0.22];
+    let rib = [0.58, 0.40, 0.18];
+    // Twin arched woven palm-leaf wing sails overhead!
+    r.push_oriented_box_mat([top[0] - right[0] * 0.85, top[1], top[2] - right[2] * 0.85], [0.95, 0.05, 0.68], yaw, -0.12, 0.18, leaf, 3, 1.0, 1.0, 0.05);
+    r.push_oriented_box_mat([top[0] + right[0] * 0.85, top[1], top[2] + right[2] * 0.85], [0.95, 0.05, 0.68], yaw, -0.12, -0.18, leaf, 3, 1.0, 1.0, 0.05);
+    // Bamboo crossbar + hand grips
+    r.push_tapered_limb([top[0] - right[0] * 1.65, top[1] - 0.08, top[2] - right[2] * 1.65], [top[0] + right[0] * 1.65, top[1] - 0.08, top[2] + right[2] * 1.65], 0.04, 0.04, 5, rib, 2, 2.0, 1.0, 0.0);
+    r.push_tapered_limb([top[0] - right[0] * 0.5, top[1] - 0.08, top[2] - right[2] * 0.5], [cam[0] - right[0] * 0.35 + fwd[0] * 0.45, cam[1] + 0.18, cam[2] - right[2] * 0.35 + fwd[2] * 0.45], 0.025, 0.025, 4, rib, 2, 2.0, 1.0, 0.0);
+    r.push_tapered_limb([top[0] + right[0] * 0.5, top[1] - 0.08, top[2] + right[2] * 0.5], [cam[0] + right[0] * 0.35 + fwd[0] * 0.45, cam[1] + 0.18, cam[2] + right[2] * 0.35 + fwd[2] * 0.45], 0.025, 0.025, 4, rib, 2, 2.0, 1.0, 0.0);
 }
 
 pub fn draw_supply_drop(r: &mut Renderer, sd: &SupplyDrop, time_sec: f32) {
@@ -736,39 +884,49 @@ fn draw_bear(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32) {
 
 fn draw_islander(r: &mut Renderer, e: &Entity, yaw: f32, gait: f32) {
     let p = e.pos;
-    let skin = [0.56, 0.36, 0.22];
+    let is_warlord = e.kind == EntityKind::IslanderWarlord;
+    let s = if is_warlord { 1.38 } else { 1.0 };
+    let skin = if e.hurt_timer > 0.0 { [1.0, 0.42, 0.36] } else { [0.56, 0.36, 0.22] };
     let paint = match e.kind {
+        EntityKind::IslanderWarlord => [1.0, 0.80, 0.14],
         EntityKind::IslanderWarrior => [0.92, 0.20, 0.58],
         EntityKind::IslanderArcher => [0.96, 0.52, 0.14],
         _ => [0.22, 0.86, 0.38],
     };
     // Legs
     for side in [-1.0f32, 1.0] {
-        let sw = gait * side * 0.26;
-        r.push_tapered_limb(xf([p[0], p[1] + 0.82, p[2]], yaw, [side * 0.15, 0.0, 0.0]), xf([p[0], p[1] + 0.04, p[2]], yaw, [side * 0.15, 0.0, sw]), 0.11, 0.08, 6, skin, 9, 3.0, 0.9, 0.0);
+        let sw = gait * side * 0.26 * s;
+        r.push_tapered_limb(xf([p[0], p[1] + 0.82 * s, p[2]], yaw, [side * 0.15 * s, 0.0, 0.0]), xf([p[0], p[1] + 0.04, p[2]], yaw, [side * 0.15 * s, 0.0, sw]), 0.11 * s, 0.08 * s, 6, skin, 9, 3.0, 0.9, 0.0);
     }
     // Tribal skirt + muscular torso
-    r.push_tapered_limb([p[0], p[1] + 0.88, p[2]], [p[0], p[1] + 0.52, p[2]], 0.24, 0.32, 7, paint, 7, 2.0, 0.9, 0.0);
-    r.push_ellipsoid([p[0], p[1] + 1.18, p[2]], [0.28, 0.34, 0.20], yaw, 0.0, 0.0, 7, 5, skin, 9, 3.0, 1.0, 0.0);
+    r.push_tapered_limb([p[0], p[1] + 0.88 * s, p[2]], [p[0], p[1] + 0.52 * s, p[2]], 0.24 * s, 0.32 * s, 7, paint, 7, 2.0, 0.9, 0.0);
+    r.push_ellipsoid([p[0], p[1] + 1.18 * s, p[2]], [0.28 * s, 0.34 * s, 0.20 * s], yaw, 0.0, 0.0, 7, 5, skin, 9, 3.0, 1.0, 0.0);
     // Painted Tiki Mask + glowing eyes + feathered headdress!
-    let head = [p[0], p[1] + 1.66, p[2]];
-    r.push_ellipsoid(head, [0.20, 0.22, 0.20], yaw, 0.0, 0.0, 7, 5, skin, 9, 3.0, 1.0, 0.0);
-    r.push_oriented_box_mat(xf(head, yaw, [0.0, 0.02, 0.18]), [0.22, 0.28, 0.06], yaw, 0.0, 0.0, [0.36, 0.22, 0.12], 6, 2.0, 1.0, 0.0);
+    let head = [p[0], p[1] + 1.66 * s, p[2]];
+    r.push_ellipsoid(head, [0.20 * s, 0.22 * s, 0.20 * s], yaw, 0.0, 0.0, 7, 5, skin, 9, 3.0, 1.0, 0.0);
+    r.push_oriented_box_mat(xf(head, yaw, [0.0, 0.02 * s, 0.18 * s]), [0.22 * s, 0.28 * s, 0.06 * s], yaw, 0.0, 0.0, if is_warlord { [0.95, 0.72, 0.12] } else { [0.36, 0.22, 0.12] }, 6, 2.0, 1.0, if is_warlord { 0.35 } else { 0.0 });
     for side in [-1.0f32, 1.0] {
-        r.push_ellipsoid(xf(head, yaw, [side * 0.08, 0.06, 0.23]), [0.04, 0.03, 0.02], yaw, 0.0, 0.0, 4, 3, paint, 15, 7.0, 1.0, 1.8);
+        r.push_ellipsoid(xf(head, yaw, [side * 0.08 * s, 0.06 * s, 0.23 * s]), [0.04 * s, 0.03 * s, 0.02 * s], yaw, 0.0, 0.0, 4, 3, paint, 15, 7.0, 1.0, 2.0);
+        if is_warlord {
+            r.push_tapered_limb(xf(head, yaw, [side * 0.18 * s, 0.22 * s, 0.0]), xf(head, yaw, [side * 0.45 * s, 0.62 * s, 0.12 * s]), 0.07 * s, 0.02, 5, [1.0, 0.84, 0.18], 8, 7.0, 1.0, 1.2);
+        }
     }
     // Colorful headdress feathers
     for k in -2..=2 {
         let fk = k as f32;
-        r.push_tapered_limb(xf(head, yaw, [fk * 0.06, 0.22, 0.05]), xf(head, yaw, [fk * 0.18, 0.56 - fk.abs() * 0.05, -0.05]), 0.045, 0.015, 4, paint, 15, 1.0, 1.0, 0.0);
+        r.push_tapered_limb(xf(head, yaw, [fk * 0.06 * s, 0.22 * s, 0.05 * s]), xf(head, yaw, [fk * 0.18 * s, (0.56 - fk.abs() * 0.05) * s, -0.05 * s]), 0.045 * s, 0.015 * s, 4, paint, 15, 1.0, 1.0, 0.0);
     }
-    // Arms + Weapon (Spear / Bow / Blowgun)
-    let r_hand = xf([p[0], p[1] + 1.15, p[2]], yaw, [0.36, 0.0, 0.34]);
-    let l_hand = xf([p[0], p[1] + 1.10, p[2]], yaw, [-0.34, 0.0, 0.24]);
-    r.push_tapered_limb(xf([p[0], p[1] + 1.38, p[2]], yaw, [0.30, 0.0, 0.0]), r_hand, 0.09, 0.07, 5, skin, 9, 3.0, 0.95, 0.0);
-    r.push_tapered_limb(xf([p[0], p[1] + 1.38, p[2]], yaw, [-0.30, 0.0, 0.0]), l_hand, 0.09, 0.07, 5, skin, 9, 3.0, 0.95, 0.0);
+    // Arms + Weapon (Spear / Bow / Blowgun / Warlord Relic Trident)
+    let r_hand = xf([p[0], p[1] + 1.15 * s, p[2]], yaw, [0.36 * s, 0.0, 0.34 * s]);
+    let l_hand = xf([p[0], p[1] + 1.10 * s, p[2]], yaw, [-0.34 * s, 0.0, 0.24 * s]);
+    r.push_tapered_limb(xf([p[0], p[1] + 1.38 * s, p[2]], yaw, [0.30 * s, 0.0, 0.0]), r_hand, 0.09 * s, 0.07 * s, 5, skin, 9, 3.0, 0.95, 0.0);
+    r.push_tapered_limb(xf([p[0], p[1] + 1.38 * s, p[2]], yaw, [-0.30 * s, 0.0, 0.0]), l_hand, 0.09 * s, 0.07 * s, 5, skin, 9, 3.0, 0.95, 0.0);
 
     match e.kind {
+        EntityKind::IslanderWarlord => {
+            r.push_tapered_limb(xf(r_hand, yaw, [0.0, -0.6, -0.5]), xf(r_hand, yaw, [0.0, 0.85, 1.35]), 0.05, 0.04, 6, [1.0, 0.82, 0.18], 8, 4.0, 1.0, 0.4);
+            r.push_ellipsoid(xf(r_hand, yaw, [0.0, 0.95, 1.55]), [0.16, 0.16, 0.26], yaw, 0.0, 0.0, 6, 4, [0.95, 0.28, 1.0], 15, 7.0, 1.0, 2.4);
+        }
         EntityKind::IslanderWarrior => {
             r.push_tapered_limb(xf(r_hand, yaw, [0.0, -0.5, -0.4]), xf(r_hand, yaw, [0.0, 0.55, 0.95]), 0.035, 0.03, 5, [0.48, 0.30, 0.14], 2, 2.0, 1.0, 0.0);
             r.push_tapered_limb(xf(r_hand, yaw, [0.0, 0.55, 0.95]), xf(r_hand, yaw, [0.0, 0.72, 1.24]), 0.06, 0.01, 4, [0.94, 0.92, 0.86], 15, 3.0, 1.0, 0.0);

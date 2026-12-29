@@ -53,8 +53,12 @@
   .xp-bar-fill { height: 100%; background: linear-gradient(90deg, #ffd43b, #ff922b); width: 0%; transition: width .2s; }
 
   #pinned-card { margin-top: 8px; background: rgba(7,19,33,.78); border: 1px solid #ffd43b; border-radius: 6px; padding: 7px 10px; font-size: .74rem; max-width: 240px; }
-  #radar-wrap { margin-top: 8px; background: rgba(7,19,33,.8); border: 2px solid #38d9a9; border-radius: 50%; width: 108px; height: 108px; overflow: hidden; }
-  #toasts { position: fixed; top: 62px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 40; align-items: center; }
+  #radar-wrap { margin-top: 6px; background: rgba(7,19,33,.86); border: 3px solid #ffd43b; border-radius: 50%; width: 112px; height: 112px; overflow: hidden; box-shadow: 0 6px 18px rgba(0,0,0,.55); align-self: flex-end; }
+  #boss-bar { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); width: min(420px, 84vw); background: rgba(20,8,12,.88); border: 2px solid #ff6b6b; border-radius: 8px; padding: 6px 12px; z-index: 38; box-shadow: 0 8px 24px rgba(0,0,0,.6); pointer-events: none; }
+  .boss-track { width: 100%; height: 12px; background: rgba(255,255,255,.14); border-radius: 99px; overflow: hidden; margin-top: 4px; }
+  .boss-fill { height: 100%; background: linear-gradient(90deg, #ff4d4f, #ff922b, #ffd43b); transition: width .15s; }
+  .hb-badge { position: absolute; right: 3px; top: 1px; font-size: .58rem; color: #ffe066; font-weight: 900; text-shadow: 1px 1px 0 #000; }
+  #toasts { position: fixed; top: 104px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 40; align-items: center; }
   .toast { background: rgba(10,22,40,.9); border: 1px solid #ffd43b; padding: 5px 12px; border-radius: 999px; font-size: .78rem; font-weight: 800; box-shadow: 0 4px 12px rgba(0,0,0,.45); }
 
   #emote-bar { display: flex; gap: 5px; justify-content: center; pointer-events: auto; flex-wrap: wrap; }
@@ -145,6 +149,15 @@
 <!-- CUTSCENE SKIP -->
 <button id="skip-btn" class="btn hidden">Skip Cutscene ⏭</button>
 
+<!-- BOSS HEALTH BAR -->
+<div id="boss-bar" class="hidden">
+  <div style="display:flex;justify-content:space-between;font-weight:900;font-size:.8rem;letter-spacing:.6px;">
+    <span id="boss-name" style="color:#ffd43b;">BOSS</span>
+    <span id="boss-hp-txt" style="color:#ffa8a8;"></span>
+  </div>
+  <div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div>
+</div>
+
 <!-- TOAST STACK -->
 <div id="toasts"></div>
 
@@ -155,6 +168,7 @@
       <div class="hud-pills">
         <div class="stat-pill" id="hud-hp">HP 100</div>
         <div class="stat-pill" id="hud-hunger">🍖 100</div>
+        <div class="stat-pill" id="hud-gold" style="border-color:#ffd43b;color:#ffe066;">🪙 50g</div>
         <div class="stat-pill" id="hud-lvl">LVL 1 <span class="xp-bar-bg"><span class="xp-bar-fill" id="xp-fill"></span></span></div>
         <div class="stat-pill" id="hud-day">DAY 1 • Clear</div>
         <div class="stat-pill pill-alert hidden" id="hud-alert">ALERT 0%</div>
@@ -165,18 +179,23 @@
       </div>
       <div id="quest-card">🎯 <b id="q-title">Loading Quest...</b> <span id="q-prog" style="color:#ffd43b;"></span></div>
       <div id="pinned-card" class="hidden"></div>
-      <div id="radar-wrap" class="hidden"><canvas id="radar-canvas" width="108" height="108"></canvas></div>
     </div>
-    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-      <button class="btn btn-sec" id="btn-inv-open">Bag (I)</button>
-      <button class="btn" id="btn-craft-open">Craft (Tab)</button>
-      <button class="btn btn-sec" id="btn-settings-open">Menu (Esc)</button>
+    <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+      <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+        <button class="btn" id="btn-mute" title="Toggle Sound" style="padding:9px 11px;">🔊</button>
+        <button class="btn btn-green" id="btn-shop-open">🛒 Shop</button>
+        <button class="btn btn-sec" id="btn-inv-open">Bag (I)</button>
+        <button class="btn" id="btn-craft-open">Craft (Tab)</button>
+        <button class="btn btn-sec" id="btn-settings-open">Menu (Esc)</button>
+      </div>
+      <div id="radar-wrap"><canvas id="radar-canvas" width="112" height="112"></canvas></div>
     </div>
   </div>
 
   <div style="display:flex;flex-direction:column;gap:5px;align-items:center;">
     <div id="build-bar" class="hidden" style="display:flex;gap:5px;flex-wrap:wrap;justify-content:center;background:rgba(7,19,33,.9);border:2px solid #8ce99a;padding:5px 9px;border-radius:8px;">
       <span style="font-size:.7rem;font-weight:900;color:#8ce99a;align-self:center;">BUILD MODE</span>
+      <button class="ebtn" data-bp="build_metal_auto_turret">🤖 Turret</button>
       <button class="ebtn" data-bp="build_tech_cannon">💣 Mortar</button>
       <button class="ebtn" data-bp="build_tech_tiki_disco">🪩 Disco</button>
       <button class="ebtn" id="btn-b-rot" style="color:#74c0fc;">↻ Rot(Q)</button>
@@ -192,18 +211,19 @@
       <button class="ebtn" id="btn-fw">🎆 Firework</button>
       <button class="ebtn" id="btn-drop" style="color:#ffe066;">🪂 Drop</button>
       <button class="ebtn" id="btn-boss" style="color:#ff8787;">👑 Crabzilla</button>
+      <button class="ebtn" id="btn-titan" style="color:#ff922b;">🌋 Titan</button>
     </div>
     <div style="display:flex;gap:6px;align-items:center;pointer-events:auto;">
       <div id="mc-hotbar">
-        <button class="hb-slot active" data-slot="0"><span class="hb-num">1</span><span class="hb-ico">🪓</span><span class="hb-lbl">Axe</span></button>
-        <button class="hb-slot" data-slot="1"><span class="hb-num">2</span><span class="hb-ico">🎣</span><span class="hb-lbl">Fish</span></button>
-        <button class="hb-slot" data-slot="2" data-bp="build_thatch_foundation"><span class="hb-num">3</span><span class="hb-ico">🛖</span><span class="hb-lbl">Hut</span></button>
-        <button class="hb-slot" data-slot="3" data-bp="build_wood_wall"><span class="hb-num">4</span><span class="hb-ico">🪵</span><span class="hb-lbl">Wall</span></button>
-        <button class="hb-slot" data-slot="4" data-bp="build_wood_pier"><span class="hb-num">5</span><span class="hb-ico">⚓</span><span class="hb-lbl">Pier</span></button>
-        <button class="hb-slot" data-slot="5" data-bp="build_wood_deer_blind"><span class="hb-num">6</span><span class="hb-ico">🦌</span><span class="hb-lbl">Tower</span></button>
-        <button class="hb-slot" data-slot="6" data-bp="build_thatch_campfire"><span class="hb-num">7</span><span class="hb-ico">🔥</span><span class="hb-lbl">Fire</span></button>
-        <button class="hb-slot" data-slot="7" data-bp="build_tech_jump_pad"><span class="hb-num">8</span><span class="hb-ico">🚀</span><span class="hb-lbl">Jump</span></button>
-        <button class="hb-slot" data-slot="8" data-bp="build_metal_auto_turret"><span class="hb-num">9</span><span class="hb-ico">🤖</span><span class="hb-lbl">Turret</span></button>
+        <button class="hb-slot active" data-slot="0"><span class="hb-num">1</span><span class="hb-ico" id="hb-wep-ico">🪓</span><span class="hb-lbl" id="hb-wep-lbl">Axe</span></button>
+        <button class="hb-slot" data-slot="1"><span class="hb-num">2</span><span class="hb-badge" id="hb-food-cnt">4</span><span class="hb-ico">🍖</span><span class="hb-lbl">Eat</span></button>
+        <button class="hb-slot" data-slot="2"><span class="hb-num">3</span><span class="hb-ico">🎣</span><span class="hb-lbl">Fish</span></button>
+        <button class="hb-slot" data-slot="3" data-bp="build_thatch_foundation"><span class="hb-num">4</span><span class="hb-ico">🛖</span><span class="hb-lbl">Hut</span></button>
+        <button class="hb-slot" data-slot="4" data-bp="build_wood_wall"><span class="hb-num">5</span><span class="hb-ico">🪵</span><span class="hb-lbl">Wall</span></button>
+        <button class="hb-slot" data-slot="5" data-bp="build_wood_pier"><span class="hb-num">6</span><span class="hb-ico">⚓</span><span class="hb-lbl">Pier</span></button>
+        <button class="hb-slot" data-slot="6" data-bp="build_wood_deer_blind"><span class="hb-num">7</span><span class="hb-ico">🦌</span><span class="hb-lbl">Tower</span></button>
+        <button class="hb-slot" data-slot="7" data-bp="build_thatch_campfire"><span class="hb-num">8</span><span class="hb-ico">🔥</span><span class="hb-lbl">Fire</span></button>
+        <button class="hb-slot" data-slot="8" data-bp="build_tech_jump_pad"><span class="hb-num">9</span><span class="hb-ico">🚀</span><span class="hb-lbl">Jump</span></button>
       </div>
       <button class="ebtn" id="btn-toggle-extras" title="Emotes & Events" style="height:52px;padding:0 10px;font-size:1.1rem;">😀</button>
     </div>
@@ -261,6 +281,18 @@
   </div>
 </div>
 
+<!-- OASIS UPGRADE SHOP MODAL -->
+<div id="shop-modal" class="modal hidden">
+  <div class="modal-card" style="max-width:680px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <h2>🛒 Oasis Trader &amp; Upgrades <span id="shop-gold" style="color:#ffd43b;font-size:.95rem;margin-left:8px;">🪙 50g</span></h2>
+      <button class="btn btn-red" id="btn-shop-close">X</button>
+    </div>
+    <p style="font-size:.76rem;color:#a5d8ff;margin-top:4px;">Earn Gold Doubloons by hunting, opening Pirate Treasure Chests, fishing, and defeating World Bosses!</p>
+    <div id="shop-grid" class="craft-grid"></div>
+  </div>
+</div>
+
 <!-- INVENTORY MODAL -->
 <div id="inv-modal" class="modal hidden">
   <div class="modal-card">
@@ -302,11 +334,133 @@
     api_craft_recipe, api_pin_recipe, api_get_inventory,
     api_use_item, api_toggle_build_snap, api_cycle_build_part,
     api_select_build_part, api_set_build_mode, api_rotate_build, api_demolish_building, api_trigger_chaos,
+    api_quick_eat, api_buy_upgrade,
     api_respawn, api_load_meshes_bin,
     api_trigger_emote, api_fish_action, api_save_world_json,
     api_load_world_json, api_update_peer, api_remove_peer,
     api_get_local_sync_state, api_touch_input
   } from "./pkg/shiprekd.js";
+
+  // --- Procedural Web Audio Synthesizer (Zero External Assets, iOS Safari Ready!) ---
+  let audioCtx = null;
+  let audioMuted = false;
+  let oceanGain = null;
+  let raveTimer = null;
+  let raveStep = 0;
+
+  function ensureAudio() {
+    if (audioMuted) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audioCtx = new AC();
+      // Soft ambient tropical ocean waves loop
+      const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 2, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < data.length; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (last + 0.03 * white) / 1.03;
+        last = data[i];
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 340;
+      oceanGain = audioCtx.createGain();
+      oceanGain.gain.value = 0.045;
+      src.connect(filter).connect(oceanGain).connect(audioCtx.destination);
+      src.start();
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+
+  function tone(freq, endFreq, dur, type = "triangle", vol = 0.14, delay = 0) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const t = ctx.currentTime + delay;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (endFreq !== freq) o.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(ctx.destination);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  function noiseBurst(dur, freq, vol = 0.16) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    src.connect(f).connect(g).connect(ctx.destination);
+    src.start();
+  }
+
+  window.shiprekd_play_sfx = (name) => {
+    if (audioMuted) return;
+    switch (name) {
+      case "chop": tone(190, 95, 0.09, "square", 0.11); noiseBurst(0.06, 650, 0.10); break;
+      case "mine": tone(620, 380, 0.08, "triangle", 0.13); tone(940, 720, 0.07, "sine", 0.08, 0.02); break;
+      case "hit": tone(260, 110, 0.09, "sawtooth", 0.13); break;
+      case "kill": tone(330, 520, 0.10, "triangle", 0.14); tone(520, 780, 0.14, "triangle", 0.14, 0.08); break;
+      case "hurt": tone(150, 62, 0.22, "sawtooth", 0.18); break;
+      case "build": tone(240, 360, 0.07, "square", 0.10); tone(360, 480, 0.07, "square", 0.09, 0.06); break;
+      case "demolish": noiseBurst(0.18, 280, 0.18); tone(140, 55, 0.16, "sawtooth", 0.12); break;
+      case "jump": tone(220, 460, 0.12, "sine", 0.10); break;
+      case "launch": tone(180, 880, 0.34, "sawtooth", 0.15); break;
+      case "shoot": noiseBurst(0.07, 1400, 0.12); tone(480, 180, 0.08, "square", 0.10); break;
+      case "explosion": noiseBurst(0.38, 160, 0.28); tone(110, 32, 0.36, "sawtooth", 0.20); break;
+      case "eat": tone(360, 540, 0.08, "sine", 0.11); tone(480, 680, 0.09, "sine", 0.11, 0.09); break;
+      case "fish": tone(440, 660, 0.10, "triangle", 0.12); tone(660, 880, 0.14, "triangle", 0.13, 0.09); break;
+      case "firework": tone(300, 920, 0.28, "sine", 0.10); noiseBurst(0.24, 1800, 0.14); break;
+      case "quest":
+        tone(523, 523, 0.10, "triangle", 0.14, 0.0);
+        tone(659, 659, 0.10, "triangle", 0.14, 0.09);
+        tone(784, 784, 0.12, "triangle", 0.15, 0.18);
+        tone(1046, 1046, 0.24, "triangle", 0.16, 0.28);
+        break;
+    }
+  };
+
+  function setCrabRaveMusic(active) {
+    if (active && !audioMuted) {
+      if (!raveTimer) {
+        const notes = [330, 440, 392, 330, 494, 440, 392, 523];
+        raveTimer = setInterval(() => {
+          if (!playing || audioMuted) return;
+          const n = notes[raveStep % notes.length];
+          tone(n, n, 0.11, "triangle", 0.08);
+          if (raveStep % 2 === 0) tone(110, 85, 0.12, "sine", 0.10);
+          raveStep++;
+        }, 190);
+      }
+    } else if (raveTimer) {
+      clearInterval(raveTimer);
+      raveTimer = null;
+    }
+  }
+  window.addEventListener("pointerdown", () => ensureAudio(), { once: true });
+  document.getElementById("btn-mute").onclick = () => {
+    audioMuted = !audioMuted;
+    document.getElementById("btn-mute").textContent = audioMuted ? "🔇" : "🔊";
+    if (oceanGain) oceanGain.gain.value = audioMuted ? 0.0 : 0.045;
+    if (audioMuted) setCrabRaveMusic(false);
+  };
 
   // --- IndexedDB Persistence ---
   function openDB() {
@@ -353,10 +507,13 @@
   }
 
   // --- HUD Callback from WASM ---
+  let latestHud = { gold: 50, dmg_upgrade: 0, spd_upgrade: 0, hp_upgrade: 0 };
   window.shiprekd_on_hud_update = (raw) => {
     const s = JSON.parse(raw);
+    latestHud = s;
     document.getElementById("hud-hp").textContent = `HP ${s.hp}/${s.max_hp || 100}`;
     document.getElementById("hud-hunger").textContent = `🍖 ${s.hunger}`;
+    document.getElementById("hud-gold").textContent = `🪙 ${s.gold ?? 0}g`;
     document.getElementById("hud-day").textContent = `DAY ${s.day} • ${s.weather}`;
     document.getElementById("hud-fps").textContent = `${s.fps} FPS`;
     document.getElementById("item-total").textContent = `(${s.item_count} items)`;
@@ -366,6 +523,33 @@
     document.getElementById("q-title").textContent = s.quest_title || "";
     document.getElementById("q-prog").textContent = s.quest_goal < 999 ? `(${s.quest_prog}/${s.quest_goal})` : `(Kills: ${s.kills || 0})`;
     document.getElementById("crosshair").classList.toggle("hit", !!s.hitmarker);
+
+    // Dynamic Hotbar Slot 1 weapon icon + Slot 2 food count
+    const wk = s.weapon_key || "";
+    let wIco = "🪓", wLbl = "Axe";
+    if (wk.includes("banana")) { wIco = "🍌"; wLbl = "Bana"; }
+    else if (wk.includes("shark")) { wIco = "🦈"; wLbl = "Shrk"; }
+    else if (wk.includes("minigun") || wk.includes("coconut")) { wIco = "🥥"; wLbl = "Mini"; }
+    else if (wk.includes("tiki") || wk.includes("staff")) { wIco = "🔱"; wLbl = "Staf"; }
+    else if (wk.includes("rifle") || wk.includes("flintlock")) { wIco = "🔫"; wLbl = "Gun"; }
+    else if (wk.includes("bow")) { wIco = "🏹"; wLbl = "Bow"; }
+    else if (wk.includes("spear")) { wIco = "🗡️"; wLbl = "Spear"; }
+    document.getElementById("hb-wep-ico").textContent = wIco;
+    document.getElementById("hb-wep-lbl").textContent = wLbl;
+    document.getElementById("hb-food-cnt").textContent = String(s.food_count ?? 0);
+
+    // Top-Center Boss Health Bar!
+    const bBar = document.getElementById("boss-bar");
+    if (s.boss) {
+      bBar.classList.remove("hidden");
+      document.getElementById("boss-name").textContent = s.boss.name;
+      document.getElementById("boss-hp-txt").textContent = `${s.boss.hp} / ${s.boss.max_hp}`;
+      document.getElementById("boss-fill").style.width = `${Math.max(0, Math.min(100, (s.boss.hp / Math.max(1, s.boss.max_hp)) * 100))}%`;
+    } else {
+      bBar.classList.add("hidden");
+    }
+
+    setCrabRaveMusic(!!s.crab_rave);
 
     // Death screen!
     const dModal = document.getElementById("death-modal");
@@ -403,23 +587,47 @@
       pinCard.classList.add("hidden");
     }
 
-    const rWrap = document.getElementById("radar-wrap");
-    rWrap.classList.toggle("hidden", !s.has_radar);
-    if (s.has_radar && s.blips) {
+    // Always-on Top-Right Island Minimap!
+    if (s.blips) {
       const ctx = document.getElementById("radar-canvas").getContext("2d");
-      ctx.clearRect(0, 0, 108, 108);
-      ctx.fillStyle = "rgba(8,36,28,0.85)";
-      ctx.fillRect(0, 0, 108, 108);
-      ctx.strokeStyle = "rgba(56,217,169,0.4)";
-      ctx.beginPath(); ctx.arc(54, 54, 27, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = "#ffe066";
-      ctx.fillRect(52, 52, 4, 4);
+      const scale = s.has_radar ? 0.30 : 0.50;
+      ctx.clearRect(0, 0, 112, 112);
+      ctx.fillStyle = "#0b4f6c";
+      ctx.fillRect(0, 0, 112, 112);
+      ctx.fillStyle = "rgba(232,208,136,0.22)";
+      ctx.beginPath(); ctx.arc(56, 56, 42, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(64,168,78,0.28)";
+      ctx.beginPath(); ctx.arc(56, 56, 30, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(255,212,59,0.28)";
+      ctx.beginPath(); ctx.arc(56, 56, 26, 0, Math.PI * 2); ctx.stroke();
       for (const b of s.blips) {
-        const x = 54 + b.dx * 0.6;
-        const y = 54 + b.dz * 0.6;
-        ctx.fillStyle = b.kind === "islander" ? "#ff4081" : b.kind === "shrine" ? "#cc5de8" : b.kind === "vehicle" ? "#4dabf7" : b.kind === "hostile" ? "#ff6b6b" : "#69db7c";
-        ctx.fillRect(x - 2, y - 2, 4, 4);
+        const x = Math.max(6, Math.min(106, 56 + b.dx * scale));
+        const y = Math.max(6, Math.min(106, 56 + b.dz * scale));
+        if (b.kind === "boss") {
+          ctx.fillStyle = "#ff2a2a";
+          ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#ffd43b"; ctx.lineWidth = 1.5; ctx.stroke();
+        } else if (b.kind === "chest") {
+          ctx.fillStyle = "#ffd43b";
+          ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+        } else if (b.kind === "drop") {
+          ctx.fillStyle = "#22d3ee";
+          ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+        } else {
+          ctx.fillStyle = b.kind === "islander" ? "#ff4081" : b.kind === "shrine" ? "#cc5de8" : b.kind === "vehicle" ? "#4dabf7" : b.kind === "hostile" ? "#ff6b6b" : "#69db7c";
+          ctx.fillRect(x - 1.8, y - 1.8, 3.6, 3.6);
+        }
       }
+      // Directional player arrow in center
+      const yaw = s.player_yaw || 0;
+      ctx.save();
+      ctx.translate(56, 56);
+      ctx.rotate(yaw);
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.moveTo(0, -6); ctx.lineTo(4.2, 4.5); ctx.lineTo(0, 2); ctx.lineTo(-4.2, 4.5);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
     }
 
     if (Array.isArray(s.toasts)) {
@@ -673,6 +881,39 @@
   }
   window.__use = (id) => { api_use_item(id); refreshInv(); };
 
+  // --- Oasis Upgrade Shop ---
+  function refreshShop() {
+    const g = latestHud.gold ?? 0;
+    const dl = latestHud.dmg_upgrade || 0;
+    const sl = latestHud.spd_upgrade || 0;
+    const hl = latestHud.hp_upgrade || 0;
+    document.getElementById("shop-gold").textContent = `🪙 ${g}g`;
+    const items = [
+      { id: "dmg", name: `⚔️ Weapon Mastery (Lv.${dl + 1})`, desc: "Permanent +25% melee & ranged damage", cost: 80 + dl * 45 },
+      { id: "spd", name: `⚡ Tropical Agility (Lv.${sl + 1})`, desc: "Permanent +18% move speed & higher jump", cost: 80 + sl * 45 },
+      { id: "hp", name: `❤️ Castaway Vitality (Lv.${hl + 1})`, desc: "Permanent +35 Max HP & full heal", cost: 90 + hl * 45 },
+      { id: "feast", name: "🍖 Island Feast Pack", desc: "Full HP/Hunger + 4 Hearty Bear Stews", cost: 50 },
+      { id: "minigun", name: "🥥 Coconut Minigun", desc: "Rapid-fire tropical cannon equipped now", cost: 180 },
+      { id: "launcher", name: "🦈 Shark Launcher", desc: "Explosive anti-boss rocket launcher", cost: 240 },
+      { id: "jet", name: "✈️ Fighter Jet Delivery", desc: "Airdrop a flyable Fighter Jet right here!", cost: 350 },
+      { id: "banana_jet", name: "🍌✈️ Tactical Banana Jet", desc: "Legendary supersonic golden jet!", cost: 500 },
+    ];
+    document.getElementById("shop-grid").innerHTML = items.map(it => `
+      <div class="recipe-card ${g >= it.cost ? "craftable" : ""}">
+        <b>${it.name}</b><br>
+        <small style="color:#dbe4ff;">${it.desc}</small><br>
+        <button class="btn ${g >= it.cost ? "btn-green" : ""}" style="margin-top:8px;padding:5px 10px;font-size:.74rem;" onclick="window.__buy('${it.id}')">🪙 Buy ${it.cost}g</button>
+      </div>
+    `).join("");
+  }
+  window.__buy = (id) => {
+    const res = api_buy_upgrade(id);
+    if (res) showToast(res);
+    setTimeout(refreshShop, 80);
+  };
+  document.getElementById("btn-shop-open").onclick = () => { document.getElementById("shop-modal").classList.remove("hidden"); refreshShop(); };
+  document.getElementById("btn-shop-close").onclick = () => document.getElementById("shop-modal").classList.add("hidden");
+
   document.getElementById("btn-craft-open").onclick = () => { document.getElementById("craft-modal").classList.remove("hidden"); refreshCraft(); };
   document.getElementById("btn-craft-close").onclick = () => document.getElementById("craft-modal").classList.add("hidden");
   document.getElementById("craft-search").oninput = refreshCraft;
@@ -702,7 +943,8 @@
     } else {
       activeSlot = slotIdx;
       api_set_build_mode(false); // Guaranteed instant exit from Build Mode!
-      if (slotIdx === 1) api_fish_action();
+      if (slotIdx === 1) api_quick_eat();
+      if (slotIdx === 2) api_fish_action();
     }
     syncHotbarUI(!!bp && buildOn, bp || "");
   }
@@ -729,6 +971,7 @@
   document.getElementById("btn-fw").onclick = () => api_trigger_chaos("firework");
   document.getElementById("btn-drop").onclick = () => api_trigger_chaos("supply_drop");
   document.getElementById("btn-boss").onclick = () => api_trigger_chaos("crabzilla");
+  document.getElementById("btn-titan").onclick = () => api_trigger_chaos("titan");
 
   window.addEventListener("keydown", (e) => {
     if (!playing) return;
@@ -739,6 +982,7 @@
       if (buildOn) { activeSlot = 0; api_set_build_mode(false); return; }
       document.getElementById("craft-modal").classList.add("hidden");
       document.getElementById("inv-modal").classList.add("hidden");
+      document.getElementById("shop-modal").classList.add("hidden");
       document.getElementById("settings-modal").classList.toggle("hidden");
     }
   });
@@ -821,7 +1065,7 @@
   document.getElementById("tb-build").ontouchstart = (e) => {
     e.preventDefault();
     const next = !buildOn;
-    activeSlot = next ? 2 : 0;
+    activeSlot = next ? 3 : 0;
     api_set_build_mode(next);
   };
   document.getElementById("tb-craft").ontouchstart = (e) => { e.preventDefault(); document.getElementById("craft-modal").classList.remove("hidden"); refreshCraft(); };

@@ -16,6 +16,8 @@ pub enum EntityKind {
     IslanderArcher,
     IslanderBlowgunner,
     MegaCrabzilla,
+    VolcanoTitan,
+    IslanderWarlord,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -118,6 +120,13 @@ pub struct SupplyDrop {
     pub id: u32,
     pub pos: [f32; 3],
     pub landed: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TreasureChest {
+    pub id: u32,
+    pub pos: [f32; 3],
+    pub opened: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -225,6 +234,22 @@ pub struct WorldState {
     pub quest_progress: u32,
     #[serde(default)]
     pub bosses_slain: u32,
+    #[serde(default)]
+    pub gold: u32,
+    #[serde(default)]
+    pub dmg_upgrade: u32,
+    #[serde(default)]
+    pub spd_upgrade: u32,
+    #[serde(default)]
+    pub hp_upgrade: u32,
+    #[serde(default)]
+    pub chests: Vec<TreasureChest>,
+    #[serde(skip)]
+    pub sfx_queue: Vec<&'static str>,
+    #[serde(skip)]
+    pub screen_shake: f32,
+    #[serde(skip)]
+    pub damage_flash: f32,
     #[serde(skip)]
     pub projectiles: Vec<Projectile>,
     #[serde(skip)]
@@ -299,6 +324,14 @@ impl WorldState {
             quest_stage: 0,
             quest_progress: 0,
             bosses_slain: 0,
+            gold: 50,
+            dmg_upgrade: 0,
+            spd_upgrade: 0,
+            hp_upgrade: 0,
+            chests: Vec::new(),
+            sfx_queue: Vec::new(),
+            screen_shake: 0.0,
+            damage_flash: 0.0,
             projectiles: Vec::new(),
             particles: Vec::new(),
             fishing_state: FishingState::Idle,
@@ -436,11 +469,25 @@ impl WorldState {
     }
 
     pub fn max_player_hp(&self) -> f32 {
-        100.0 + (self.level.saturating_sub(1) as f32) * 10.0
+        100.0 + (self.level.saturating_sub(1) as f32) * 10.0 + (self.hp_upgrade as f32) * 35.0
     }
 
     pub fn level_damage_mult(&self) -> f32 {
-        1.0 + (self.level.saturating_sub(1) as f32) * 0.12
+        1.0 + (self.level.saturating_sub(1) as f32) * 0.12 + (self.dmg_upgrade as f32) * 0.25
+    }
+
+    pub fn speed_mult(&self) -> f32 {
+        1.0 + (self.spd_upgrade as f32) * 0.18
+    }
+
+    pub fn play_sfx(&mut self, name: &'static str) {
+        if self.sfx_queue.len() < 8 {
+            self.sfx_queue.push(name);
+        }
+    }
+
+    pub fn drain_sfx(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.sfx_queue)
     }
 
     pub fn xp_for_next_level(&self) -> u32 {
@@ -452,20 +499,25 @@ impl WorldState {
         while self.xp >= self.xp_for_next_level() {
             self.xp -= self.xp_for_next_level();
             self.level += 1;
+            self.gold += 40;
             self.player_hp = self.max_player_hp();
-            self.push_toast(format!("⭐ LEVEL {}! +10 Max HP & +12% Damage!", self.level));
+            self.play_sfx("levelup");
+            self.push_toast(format!("⭐ LEVEL {}! +10 Max HP, +12% DMG & +40 Gold!", self.level));
         }
     }
 
     pub fn current_quest_info(&self) -> (&'static str, u32, u32) {
         match self.quest_stage {
-            0 => ("Chop Trees / Gather Driftwood", self.quest_progress, 6),
-            1 => ("Hunt Wild Animals", self.quest_progress, 2),
+            0 => ("Chop Palm Trees for Driftwood", self.quest_progress, 6),
+            1 => ("Hunt 2 Wild Animals", self.quest_progress, 2),
             2 => ("Build 2 Structures at Oasis", self.quest_progress, 2),
-            3 => ("Catch a Fish or Open Supply Drop", self.quest_progress, 1),
-            4 => ("Awaken a Secret Islander Shrine", self.quest_progress, 1),
-            5 => ("Defeat MEGA CRABZILLA Boss", self.quest_progress, 1),
-            _ => ("Survive Raids & Build Your Empire!", self.total_kills, 999),
+            3 => ("Open a Pirate Treasure Chest", self.quest_progress, 1),
+            4 => ("Catch a Fish or Open Supply Drop", self.quest_progress, 1),
+            5 => ("Buy an Upgrade in Oasis Shop", self.quest_progress, 1),
+            6 => ("Awaken a Secret Islander Shrine", self.quest_progress, 1),
+            7 => ("Defeat MEGA CRABZILLA Boss", self.quest_progress, 1),
+            8 => ("Climb Volcano & Slay VOLCANO TITAN", self.quest_progress, 1),
+            _ => ("Rule the Island & Survive Raids!", self.total_kills, 999),
         }
     }
 
@@ -478,51 +530,148 @@ impl WorldState {
         if prog >= goal {
             self.quest_stage += 1;
             self.quest_progress = 0;
+            self.play_sfx("quest");
             match stage {
                 0 => {
                     self.grant_xp(110);
+                    self.gold += 60;
                     let id = registry.id_of("honed_stone_axe");
                     *self.inventory.entry(id).or_insert(0) += 1;
                     self.equipped_weapon = Some(id);
-                    self.push_toast("🏆 QUEST DONE! +110 XP & Equipped Honed Stone Axe!");
+                    self.push_toast("🏆 QUEST DONE! +60 Gold & Honed Stone Axe!");
                 }
                 1 => {
                     self.grant_xp(160);
+                    self.gold += 80;
                     let id = registry.id_of("feast_boar");
-                    *self.inventory.entry(id).or_insert(0) += 2;
-                    self.push_toast("🏆 QUEST DONE! +160 XP & 2× Oasis Feast!");
+                    *self.inventory.entry(id).or_insert(0) += 3;
+                    self.push_toast("🏆 QUEST DONE! +80 Gold & 3× Oasis Feast!");
                 }
                 2 => {
-                    self.grant_xp(220);
+                    self.grant_xp(200);
+                    self.gold += 100;
                     for (k, c) in [("electronics", 4), ("iron_ingot", 4)] {
                         let id = registry.id_of(k);
                         *self.inventory.entry(id).or_insert(0) += c;
                     }
-                    self.push_toast("🏆 QUEST DONE! +220 XP & Turret Materials!");
+                    self.push_toast("🏆 QUEST DONE! +100 Gold & Turret Parts!");
                 }
                 3 => {
-                    self.grant_xp(280);
+                    self.grant_xp(220);
+                    self.gold += 120;
+                    let id = registry.id_of("special_coconut_cannon");
+                    *self.inventory.entry(id).or_insert(0) += 1;
+                    self.equipped_weapon = Some(id);
+                    self.push_toast("🏆 QUEST DONE! +120 Gold & Equipped Coconut Cannon!");
+                }
+                4 => {
+                    self.grant_xp(260);
+                    self.gold += 140;
                     let id = registry.id_of("special_tiki_staff");
                     *self.inventory.entry(id).or_insert(0) += 1;
                     self.equipped_weapon = Some(id);
-                    self.push_toast("🏆 QUEST DONE! +280 XP & Equipped Plasma Tiki Staff!");
+                    self.push_toast("🏆 QUEST DONE! +140 Gold & Plasma Tiki Staff!");
                 }
-                4 => {
+                5 => {
+                    self.grant_xp(280);
+                    self.gold += 150;
+                    let id = registry.id_of("special_shark_minigun");
+                    *self.inventory.entry(id).or_insert(0) += 1;
+                    self.push_toast("🏆 QUEST DONE! Unlocked Shark-Tooth Minigun!");
+                }
+                6 => {
                     self.grant_xp(420);
+                    self.gold += 200;
                     let id = registry.id_of("tactical_steel_chestplate");
                     *self.inventory.entry(id).or_insert(0) += 1;
                     self.equipped_armor = Some(id);
-                    self.push_toast("🏆 QUEST DONE! +420 XP & Equipped Tactical Steel Armor!");
+                    self.push_toast("🏆 QUEST DONE! +200 Gold & Steel Armor!");
                 }
-                5 => {
-                    self.grant_xp(900);
+                7 => {
+                    self.grant_xp(650);
+                    self.gold += 350;
+                    let id = registry.id_of("special_banana_launcher");
+                    *self.inventory.entry(id).or_insert(0) += 1;
+                    self.equipped_weapon = Some(id);
+                    self.push_toast("🏆 CRABZILLA QUEST DONE! Equipped Banana Launcher!");
+                }
+                8 => {
+                    self.grant_xp(1200);
+                    self.gold += 750;
                     let id = registry.id_of("vehicle_banana_jet");
                     *self.inventory.entry(id).or_insert(0) += 1;
-                    self.push_toast("👑 ALL QUESTS COMPLETE! Golden Banana Jet Unlocked!");
+                    self.push_toast("👑 ISLAND CONQUERED! Golden Banana Jet + 750 Gold!");
                 }
                 _ => {}
             }
         }
+    }
+
+    pub fn spawn_volcano_titan(&mut self) {
+        let x = self.player_pos[0] + self.player_yaw.sin() * 24.0;
+        let z = self.player_pos[2] - self.player_yaw.cos() * 24.0;
+        let y = self.terrain_height(x, z).max(0.5);
+        let id = (self.entities.len() as u32) + 950;
+        self.entities.push(Entity {
+            id,
+            kind: EntityKind::VolcanoTitan,
+            pos: [x, y, z],
+            vel: [0.0; 3],
+            hp: 1400.0,
+            max_hp: 1400.0,
+            hostile: true,
+            ai_timer: 0.4,
+            attack_cd: 1.0,
+            funny_state: 0,
+            hurt_timer: 0.0,
+        });
+        self.screen_shake = 0.7;
+        self.play_sfx("explosion");
+        self.push_toast("🌋 VOLCANO TITAN AWAKENS!! (1,400 HP)");
+    }
+
+    pub fn count_food_items(&self, registry: &ItemRegistry) -> u16 {
+        self.inventory
+            .iter()
+            .filter_map(|(&id, &cnt)| {
+                let def = registry.items.get(id as usize)?;
+                if cnt > 0 && (def.heal > 0.0 || def.hunger > 0.0) {
+                    Some(cnt)
+                } else {
+                    None
+                }
+            })
+            .sum()
+    }
+
+    pub fn eat_best_food(&mut self, registry: &ItemRegistry) -> bool {
+        let best = self
+            .inventory
+            .iter()
+            .filter_map(|(&id, &cnt)| {
+                if cnt == 0 { return None; }
+                let def = registry.items.get(id as usize)?;
+                if def.heal > 0.0 || def.hunger > 0.0 {
+                    Some((id, def.heal + def.hunger * 0.5, def.heal, def.hunger, def.name.clone()))
+                } else {
+                    None
+                }
+            })
+            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+
+        if let Some((id, _, heal, hung, name)) = best {
+            if let Some(c) = self.inventory.get_mut(&id) {
+                *c -= 1;
+            }
+            let max_hp = self.max_player_hp();
+            self.player_hp = (self.player_hp + heal).min(max_hp);
+            self.player_hunger = (self.player_hunger + hung).min(100.0);
+            self.play_sfx("quest");
+            self.push_toast(format!("🍖 Ate {} (+{} HP, +{} Food)", name, heal as i32, hung as i32));
+            return true;
+        }
+        self.push_toast("No food in bag! Forage berries or hunt!");
+        false
     }
 
     pub fn apply_player_damage(&mut self, amount: f32, cause: &str) {
@@ -530,6 +679,9 @@ impl WorldState {
             return;
         }
         self.player_hp = (self.player_hp - amount).max(0.0);
+        self.damage_flash = 0.65;
+        self.screen_shake = (self.screen_shake + 0.25).min(0.6);
+        self.play_sfx("hurt");
         if self.player_hp <= 0.0 {
             self.player_dead = true;
             self.deaths += 1;
@@ -797,6 +949,25 @@ impl WorldState {
             turret_cd: 0.0,
         });
 
+        // 8 Hidden Pirate Treasure Chests across the oasis, canyon, plane wreck, atolls & volcano!
+        let chest_locs = [
+            [-22.0, 178.0],   // Oasis West Cove (easy starter discovery!)
+            [28.0, 162.0],    // Oasis East Ridge
+            [-120.0, 32.0],   // Crashed Cargo Plane Plateau
+            [106.0, 18.0],    // Red Canyon Floor
+            [8.0, -110.0],    // Volcano Approach
+            [262.0, 162.0],   // Eastern Atoll
+            [-252.0, -132.0], // Western Atoll
+            [-48.0, 126.0],   // Jungle Shrine Overlook
+        ];
+        for (i, [cx, cz]) in chest_locs.iter().enumerate() {
+            self.chests.push(TreasureChest {
+                id: (i + 1) as u32,
+                pos: [*cx, Self::base_terrain_height(self.seed, *cx, *cz).max(0.2) + 0.38, *cz],
+                opened: false,
+            });
+        }
+
         // 5 Ancient Islander Shrines across the giant island biomes
         let shrine_locs = [
             [0.0, -135.0],    // Volcano caldera rim
@@ -966,12 +1137,17 @@ impl WorldState {
     pub fn radar_blips(&self) -> Vec<RadarBlip> {
         let px = self.player_pos[0];
         let pz = self.player_pos[2];
+        let range = if self.has_radar_tower() { 180.0f32 } else { 105.0f32 };
+        let r2 = range * range;
         let mut blips = Vec::new();
         for e in &self.entities {
             let dx = e.pos[0] - px;
             let dz = e.pos[2] - pz;
-            if dx * dx + dz * dz < 85.0 * 85.0 {
-                let kind = if matches!(
+            let is_boss = matches!(e.kind, EntityKind::MegaCrabzilla | EntityKind::VolcanoTitan | EntityKind::IslanderWarlord);
+            if is_boss || dx * dx + dz * dz < r2 {
+                let kind = if is_boss {
+                    "boss"
+                } else if matches!(
                     e.kind,
                     EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner
                 ) {
@@ -999,6 +1175,22 @@ impl WorldState {
                 dz: v.pos[2] - pz,
                 kind: "vehicle",
             });
+        }
+        for sd in &self.supply_drops {
+            blips.push(RadarBlip {
+                dx: sd.pos[0] - px,
+                dz: sd.pos[2] - pz,
+                kind: "drop",
+            });
+        }
+        for ch in &self.chests {
+            if !ch.opened {
+                blips.push(RadarBlip {
+                    dx: ch.pos[0] - px,
+                    dz: ch.pos[2] - pz,
+                    kind: "chest",
+                });
+            }
         }
         blips
     }
@@ -1067,8 +1259,10 @@ impl WorldState {
                     .unwrap_or_else(|| key.to_string());
                 self.spawn_particles(bob, [0.4, 0.85, 1.0], 14, 4.5, max_particles);
                 self.grant_xp(35);
-                self.advance_quest(3, 1, registry);
-                let msg = format!("🐟 Caught {}! (+35 XP)", fname);
+                self.gold += 25;
+                self.play_sfx("fish");
+                self.advance_quest(4, 1, registry);
+                let msg = format!("🐟 Caught {}! (+35 XP, +25 Gold)", fname);
                 self.push_toast(msg.clone());
                 msg
             }
@@ -1121,6 +1315,10 @@ impl WorldState {
                 self.particles.push(([rx, self.player_pos[1] + 14.0, rz], [1.2, -22.0, 0.5], [0.68, 0.82, 0.96], 0.8));
             }
         }
+
+        // Screen shake & damage vignette decay
+        self.screen_shake = (self.screen_shake - dt * 1.8).max(0.0);
+        self.damage_flash = (self.damage_flash - dt * 2.2).max(0.0);
 
         // Emote & Boombox timers
         if self.emote_timer > 0.0 {
@@ -1438,22 +1636,30 @@ impl WorldState {
                 }
             }
 
-            // Ranged Islander attacks (balanced lower damage so fights are fun!)
-            if matches!(e.kind, EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner)
+            // Ranged Islander & Volcano Titan attacks
+            if matches!(e.kind, EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner | EntityKind::VolcanoTitan)
                 && !stealthed
-                && dist < 26.0
+                && dist < 34.0
                 && e.attack_cd <= 0.0
             {
-                e.attack_cd = if e.kind == EntityKind::IslanderBlowgunner { 2.4 } else { 3.1 };
-                let spd = 22.0;
+                e.attack_cd = if e.kind == EntityKind::VolcanoTitan {
+                    2.6
+                } else if e.kind == EntityKind::IslanderBlowgunner {
+                    2.4
+                } else {
+                    3.1
+                };
+                let spd = if e.kind == EntityKind::VolcanoTitan { 28.0 } else { 22.0 };
                 new_projectiles.push(Projectile {
-                    pos: [e.pos[0], e.pos[1] + 1.2, e.pos[2]],
+                    pos: [e.pos[0], e.pos[1] + if e.kind == EntityKind::VolcanoTitan { 3.2 } else { 1.2 }, e.pos[2]],
                     vel: [(dx / dist) * spd, (py - e.pos[1]) / dist * spd * 0.4, (dz / dist) * spd],
-                    damage: if e.kind == EntityKind::IslanderBlowgunner { 2.8 } else { 4.2 },
+                    damage: if e.kind == EntityKind::VolcanoTitan { 7.5 } else if e.kind == EntityKind::IslanderBlowgunner { 2.8 } else { 4.2 },
                     from_player: false,
-                    explosive: false,
-                    life: 2.2,
-                    col: if e.kind == EntityKind::IslanderBlowgunner {
+                    explosive: e.kind == EntityKind::VolcanoTitan,
+                    life: 2.6,
+                    col: if e.kind == EntityKind::VolcanoTitan {
+                        [1.0, 0.34, 0.06]
+                    } else if e.kind == EntityKind::IslanderBlowgunner {
                         [0.35, 0.95, 0.25]
                     } else {
                         [0.95, 0.82, 0.42]
@@ -1462,10 +1668,12 @@ impl WorldState {
             }
 
             // Melee damage (reduced ~60% so combat feels heroic & fair!)
-            if e.hostile && !stealthed && dist < 2.3 && (e.pos[1] - py).abs() < 3.0 && e.attack_cd <= 0.0 {
+            if e.hostile && !stealthed && dist < 2.6 && (e.pos[1] - py).abs() < 3.4 && e.attack_cd <= 0.0 {
                 e.attack_cd = 1.25;
                 let (hit, cause) = match e.kind {
+                    EntityKind::VolcanoTitan => (9.5, "the Volcano Titan"),
                     EntityKind::MegaCrabzilla => (8.5, "Mega Crabzilla"),
+                    EntityKind::IslanderWarlord => (7.0, "the Islander Warlord"),
                     EntityKind::Bear => (5.5, "a Grizzly Bear"),
                     EntityKind::Shark => (6.0, "a Great White Shark"),
                     EntityKind::IslanderWarrior => (4.8, "an Islander Warrior"),
@@ -1586,11 +1794,12 @@ impl WorldState {
                 if d2 < 2.5 {
                     let hit = proj.damage * dmg_mult;
                     proj.life = 0.0;
-                    // handled below
                     bursts.push((proj.pos, [1.0, 0.2, 0.2], 4));
                     if hit > 0.0 {
-                        // store via temp var
                         self.player_hp = (self.player_hp - hit).max(0.0);
+                        self.damage_flash = 0.65;
+                        self.screen_shake = self.screen_shake.max(0.24);
+                        self.sfx_queue.push("hurt");
                         if self.player_hp <= 0.0 && !self.player_dead {
                             self.player_dead = true;
                             self.deaths += 1;
@@ -1659,6 +1868,14 @@ impl WorldState {
                 add("fuel", 1);
                 add("raw_islanderration", 1);
             }
+            EntityKind::IslanderWarlord => {
+                add("relic_shard", 4);
+                add("titanium", 6);
+                add("electronics", 6);
+                self.gold += 150;
+                self.grant_xp(250);
+                self.push_toast("⚔️ ISLANDER WARLORD SLAIN! +150 Gold!");
+            }
             EntityKind::MegaCrabzilla => {
                 add("relic_shard", 8);
                 add("titanium", 12);
@@ -1666,21 +1883,34 @@ impl WorldState {
                 add("fuel", 8);
                 add("raw_crab", 10);
                 self.bosses_slain += 1;
+                self.gold += 300;
                 self.grant_xp(500);
-                self.advance_quest(5, 1, registry);
-                self.push_toast("🏆 CRABZILLA DEFEATED! +500 XP & TITANIUM JACKPOT!");
+                self.advance_quest(7, 1, registry);
+                self.push_toast("🏆 CRABZILLA DEFEATED! +300 Gold & TITANIUM JACKPOT!");
+            }
+            EntityKind::VolcanoTitan => {
+                add("relic_shard", 15);
+                add("titanium", 20);
+                add("fuel", 12);
+                self.bosses_slain += 1;
+                self.gold += 500;
+                self.grant_xp(800);
+                self.advance_quest(8, 1, registry);
+                self.push_toast("🌋 VOLCANO TITAN VANQUISHED! +500 Gold!");
             }
         }
-        let xp_gain = match kind {
-            EntityKind::Bear | EntityKind::Shark => 75,
-            EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => 65,
-            EntityKind::Wolf | EntityKind::Boar => 45,
-            EntityKind::MegaCrabzilla => 0,
-            _ => 30,
+        let (xp_gain, gold_gain) = match kind {
+            EntityKind::Bear | EntityKind::Shark => (75, 45),
+            EntityKind::IslanderWarrior | EntityKind::IslanderArcher | EntityKind::IslanderBlowgunner => (65, 38),
+            EntityKind::Wolf | EntityKind::Boar => (45, 25),
+            EntityKind::MegaCrabzilla | EntityKind::VolcanoTitan | EntityKind::IslanderWarlord => (0, 0),
+            _ => (30, 15),
         };
         if xp_gain > 0 {
+            self.gold += gold_gain;
             self.grant_xp(xp_gain);
         }
+        self.play_sfx("kill");
         self.total_kills += 1;
         self.kill_combo += 1;
         if self.kill_combo > self.best_combo {
@@ -1733,6 +1963,26 @@ impl WorldState {
                 funny_state: 0,
                 hurt_timer: 0.0,
             });
+        }
+        // Lead Warlord accompanies major raids!
+        if self.shrines_activated >= 1 || self.day >= 4 {
+            let has_warlord = self.entities.iter().any(|e| e.kind == EntityKind::IslanderWarlord);
+            if !has_warlord {
+                self.entities.push(Entity {
+                    id: base_id + 10,
+                    kind: EntityKind::IslanderWarlord,
+                    pos: [x, self.terrain_height(x, z).max(0.3), z],
+                    vel: [0.0; 3],
+                    hp: 460.0,
+                    max_hp: 460.0,
+                    hostile: true,
+                    ai_timer: 0.3,
+                    attack_cd: 0.8,
+                    funny_state: 0,
+                    hurt_timer: 0.0,
+                });
+                self.push_toast("👑 ISLANDER WARLORD leads the raid!");
+            }
         }
     }
 }

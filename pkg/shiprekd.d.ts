@@ -1,6 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export function api_buy_upgrade(upgrade_id: string): string;
+
 export function api_craft_recipe(recipe_id: number): boolean;
 
 export function api_cycle_build_part(): string;
@@ -20,6 +22,8 @@ export function api_load_meshes_bin(bytes: Uint8Array | number[]): number;
 export function api_load_world_json(json: string): boolean;
 
 export function api_pin_recipe(recipe_id: number): void;
+
+export function api_quick_eat(): boolean;
 
 export function api_remove_peer(name: string): void;
 
@@ -57,6 +61,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly api_buy_upgrade: (a: number, b: number) => [number, number];
     readonly api_craft_recipe: (a: number) => number;
     readonly api_cycle_build_part: () => [number, number];
     readonly api_demolish_building: () => void;
@@ -67,6 +72,7 @@ export interface InitOutput {
     readonly api_load_meshes_bin: (a: number, b: number) => number;
     readonly api_load_world_json: (a: number, b: number) => number;
     readonly api_pin_recipe: (a: number) => void;
+    readonly api_quick_eat: () => number;
     readonly api_remove_peer: (a: number, b: number) => void;
     readonly api_respawn: () => void;
     readonly api_rotate_build: () => void;
@@ -85,7 +91,7 @@ export interface InitOutput {
     readonly start: () => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___f64______true_: (a: number, b: number, c: number) => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__28: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke___web_sys_6600f3473844d453___features__gen_MouseEvent__MouseEvent______true__30: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_6e24e3c36b627fd3___convert__closures_____invoke_______true_: (a: number, b: number) => void;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;
